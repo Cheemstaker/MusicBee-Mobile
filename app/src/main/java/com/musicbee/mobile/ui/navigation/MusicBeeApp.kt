@@ -1,5 +1,6 @@
 package com.musicbee.mobile.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,6 +102,7 @@ fun MusicBeeApp(
     }
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    val tabBackStack = remember { mutableStateListOf<Int>() }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showEqualizerOverlay by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -107,6 +110,25 @@ fun MusicBeeApp(
     var playlistPickerTrack by remember { mutableStateOf<Track?>(null) }
     var licenseDialogData by remember { mutableStateOf<Triple<String, String, LicenseInfo>?>(null) }
     val haptics = LocalHapticFeedback.current
+
+    fun navigateToTab(newTab: Int) {
+        if (selectedTab != newTab) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            tabBackStack.add(selectedTab)
+            selectedTab = newTab
+        }
+    }
+
+    // Hierarchical BackHandler: tab history / return to Library before ever exiting the app.
+    // Note: Child BackHandlers (LibraryScreen / StreamingScreen / overlays below) are registered
+    // later in composition so they intercept Back first before bubbling up to this handler.
+    BackHandler(enabled = tabBackStack.isNotEmpty() || selectedTab != 0) {
+        if (tabBackStack.isNotEmpty()) {
+            selectedTab = tabBackStack.removeAt(tabBackStack.lastIndex)
+        } else {
+            selectedTab = 0
+        }
+    }
 
     MusicBeeTheme(skin = uiState.skin) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -129,12 +151,7 @@ fun MusicBeeApp(
                             tabs.forEachIndexed { index, tab ->
                                 NavigationBarItem(
                                     selected = selectedTab == index,
-                                    onClick = {
-                                        if (selectedTab != index) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            selectedTab = index
-                                        }
-                                    },
+                                    onClick = { navigateToTab(index) },
                                     icon = { Icon(tab.icon, contentDescription = tab.label) },
                                     label = { Text(tab.label, maxLines = 1) }
                                 )
@@ -165,7 +182,7 @@ fun MusicBeeApp(
                             onAddToPlaylist = { playlistPickerTrack = it },
                             onEditTags = { editingTrack = it },
                             onPlayRadio = viewModel::playRadioStation,
-                            onOpenEqualizer = { selectedTab = 3 },
+                            onOpenEqualizer = { navigateToTab(3) },
                             onRequestAudioPermission = onRequestAudioPermission,
                             onRescanLibrary = viewModel::scanLibrary
                         )
@@ -224,7 +241,7 @@ fun MusicBeeApp(
                         4 -> SettingsScreen(
                             state = uiState,
                             onSkinSelected = viewModel::setSkin,
-                            onOpenEqualizer = { selectedTab = 3 },
+                            onOpenEqualizer = { navigateToTab(3) },
                             onRequestAudioPermission = onRequestAudioPermission
                         )
                     }
@@ -237,6 +254,9 @@ fun MusicBeeApp(
                 enter = slideInVertically(tween(280)) { it / 2 } + fadeIn(tween(220)),
                 exit = slideOutVertically(tween(240)) { it / 2 } + fadeOut(tween(180))
             ) {
+                BackHandler(enabled = showNowPlaying && !showEqualizerOverlay && !showQueueSheet && editingTrack == null && licenseDialogData == null) {
+                    showNowPlaying = false
+                }
                 val currentLicense = viewModel.getLicenseForTrack(uiState.currentTrack)
                 NowPlayingScreen(
                     state = uiState,
@@ -274,6 +294,9 @@ fun MusicBeeApp(
                 enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200)),
                 exit = slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(160))
             ) {
+                BackHandler(enabled = showEqualizerOverlay) {
+                    showEqualizerOverlay = false
+                }
                 EqualizerScreen(
                     eqState = uiState.equalizer,
                     onBack = { showEqualizerOverlay = false },

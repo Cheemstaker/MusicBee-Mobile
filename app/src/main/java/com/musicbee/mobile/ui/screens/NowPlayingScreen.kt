@@ -1,5 +1,8 @@
 package com.musicbee.mobile.ui.screens
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -7,8 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -117,6 +118,10 @@ fun NowPlayingScreen(
     val track = state.currentTrack
     val radio = state.activeRadioStation
     var showLyrics by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showLyrics) {
+        showLyrics = false
+    }
 
     // Dynamic artwork-tinted background color extracted via Palette
     val fallbackTint = Color(track?.artworkColorHex ?: 0xFF3A2908L)

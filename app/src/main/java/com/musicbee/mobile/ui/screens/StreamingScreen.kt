@@ -1,13 +1,9 @@
 package com.musicbee.mobile.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,9 +41,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +65,7 @@ import com.musicbee.mobile.ui.components.AlbumArtworkBox
 import com.musicbee.mobile.ui.components.AudioQualityBadge
 import com.musicbee.mobile.ui.components.formatDuration
 import com.musicbee.mobile.ui.theme.StatusConnected
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,10 +97,15 @@ fun StreamingScreen(
     onDisconnectSpotify: () -> Unit
 ) {
     val tabs = listOf("Live Radio", "Online Music", "Podcasts", "Subsonic / Jellyfin", "Spotify")
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         onEnsureOnlineLoaded()
+    }
+
+    BackHandler(enabled = pagerState.currentPage != 0) {
+        coroutineScope.launch { pagerState.animateScrollToPage(0) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -115,27 +117,25 @@ fun StreamingScreen(
         )
 
         ScrollableTabRow(
-            selectedTabIndex = selectedTab,
+            selectedTabIndex = pagerState.currentPage,
             containerColor = MaterialTheme.colorScheme.background,
             edgePadding = 12.dp
         ) {
             tabs.forEachIndexed { idx, label ->
                 Tab(
-                    selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
+                    selected = pagerState.currentPage == idx,
+                    onClick = {
+                        coroutineScope.launch { pagerState.animateScrollToPage(idx) }
+                    },
                     text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
 
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                val forward = targetState > initialState
-                (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 }) togetherWith
-                    (fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { if (forward) -it / 8 else it / 8 })
-            },
-            label = "streamingSubTab"
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
                 0 -> OnlineRadioBrowserTab(

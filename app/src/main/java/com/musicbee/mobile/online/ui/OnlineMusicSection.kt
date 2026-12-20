@@ -1,5 +1,6 @@
 package com.musicbee.mobile.online.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,6 +82,8 @@ fun OnlineAudiusTab(
 ) {
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    BackHandler(enabled = showFavoritesOnly) { showFavoritesOnly = false }
+    BackHandler(enabled = !showFavoritesOnly && state.searchQuery.isNotBlank()) { onSearchChanged("") }
     val favoriteKeys = remember(state.favoriteTracks) { state.favoriteTracks.map { it.stableKey }.toSet() }
     val displayList = if (showFavoritesOnly) {
         state.favoriteTracks.filter { it.source == TrackSource.AUDIUS }
@@ -275,6 +278,8 @@ fun OnlineRadioBrowserTab(
     onInspectLicense: (UnifiedTrack) -> Unit
 ) {
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    BackHandler(enabled = showFavoritesOnly) { showFavoritesOnly = false }
+    BackHandler(enabled = !showFavoritesOnly && state.searchQuery.isNotBlank()) { onSearchChanged("") }
     val favoriteKeys = remember(state.favoriteTracks) { state.favoriteTracks.map { it.stableKey }.toSet() }
     val displayList = if (showFavoritesOnly) {
         state.favoriteTracks.filter { it.source == TrackSource.RADIO_BROWSER }
