@@ -19,12 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,8 +53,6 @@ import com.musicbee.mobile.data.model.OpenServerState
 import com.musicbee.mobile.data.model.OpenServerType
 import com.musicbee.mobile.data.model.PodcastEpisode
 import com.musicbee.mobile.data.model.PodcastFeed
-import com.musicbee.mobile.data.model.SpotifyState
-import com.musicbee.mobile.data.model.SpotifyTrackItem
 import com.musicbee.mobile.data.model.Track
 import com.musicbee.mobile.online.model.OnlineMusicUiState
 import com.musicbee.mobile.online.model.UnifiedTrack
@@ -78,7 +73,6 @@ fun StreamingScreen(
     podcastFeeds: List<PodcastFeed>,
     podcastEpisodes: List<PodcastEpisode>,
     isLoadingPodcasts: Boolean,
-    spotifyState: SpotifyState,
     onEnsureOnlineLoaded: () -> Unit,
     onOnlineSearchChanged: (String, Int) -> Unit,
     onSelectOpenverseCategory: (String) -> Unit,
@@ -94,13 +88,9 @@ fun StreamingScreen(
     onDisconnectOpenServer: () -> Unit,
     onPlayServerTrack: (Track, List<Track>) -> Unit,
     onLoadPodcastFeed: (String) -> Unit,
-    onPlayPodcastEpisode: (PodcastEpisode) -> Unit,
-    onStartSpotifyAuth: (String) -> Unit,
-    onRefreshSpotify: () -> Unit,
-    onPlaySpotifyTrack: (SpotifyTrackItem) -> Unit,
-    onDisconnectSpotify: () -> Unit
+    onPlayPodcastEpisode: (PodcastEpisode) -> Unit
 ) {
-    val tabs = listOf("Live Radio", "Free CC Music", "Audius", "Podcasts", "Subsonic / Jellyfin", "Spotify")
+    val tabs = listOf("Live Radio", "Free CC Music", "Audius", "Podcasts", "Subsonic / Jellyfin")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
@@ -187,13 +177,6 @@ fun StreamingScreen(
                     onConnect = onConnectOpenServer,
                     onDisconnect = onDisconnectOpenServer,
                     onPlayTrack = onPlayServerTrack
-                )
-                5 -> SpotifyTab(
-                    state = spotifyState,
-                    onStartAuth = onStartSpotifyAuth,
-                    onRefresh = onRefreshSpotify,
-                    onPlayTrack = onPlaySpotifyTrack,
-                    onDisconnect = onDisconnectSpotify
                 )
             }
         }
@@ -449,156 +432,6 @@ private fun OpenServerTab(
                         }
                     }
                     Text(formatDuration(track.durationMs), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpotifyTab(
-    state: SpotifyState,
-    onStartAuth: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onPlayTrack: (SpotifyTrackItem) -> Unit,
-    onDisconnect: () -> Unit
-) {
-    var clientIdInput by remember(state.clientId) { mutableStateOf(state.clientId) }
-    var spotifySearchQuery by remember { mutableStateOf("") }
-    BackHandler(enabled = spotifySearchQuery.isNotBlank()) { spotifySearchQuery = "" }
-
-    val filteredTracks = remember(state.tracks, spotifySearchQuery) {
-        val q = spotifySearchQuery.trim().lowercase()
-        if (q.isBlank()) {
-            state.tracks
-        } else {
-            state.tracks.filter {
-                it.title.lowercase().contains(q) ||
-                    it.artist.lowercase().contains(q) ||
-                    it.album.lowercase().contains(q)
-            }
-        }
-    }
-
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        item {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(14.dp)
-                ) {
-                    Text(
-                        text = "Spotify Connect (Premium Required)",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = state.statusMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.isConnected) StatusConnected else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!state.isConnected) {
-                        Text(
-                            text = "1. Create a free app at developer.spotify.com/dashboard\n2. Add Redirect URI: musicbeemobile://spotify-callback\n3. Paste your Client ID below and tap Connect.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(
-                            value = clientIdInput,
-                            onValueChange = { clientIdInput = it },
-                            label = { Text("Spotify Client ID") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Button(
-                            onClick = { onStartAuth(clientIdInput) },
-                            enabled = clientIdInput.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Connect Spotify Account")
-                        }
-                    } else {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(onClick = onRefresh, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Refresh Liked Songs")
-                            }
-                            OutlinedButton(onClick = onDisconnect) {
-                                Text("Disconnect")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.isConnected && state.tracks.isNotEmpty()) {
-            item {
-                OutlinedTextField(
-                    value = spotifySearchQuery,
-                    onValueChange = { spotifySearchQuery = it },
-                    placeholder = { Text("Filter ${state.tracks.size} Liked Songs...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (spotifySearchQuery.isNotBlank()) {
-                            IconButton(onClick = { spotifySearchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        if (state.isLoading) {
-            item {
-                Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(26.dp))
-                }
-            }
-        }
-
-        items(filteredTracks, key = { it.uri }) { item ->
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onPlayTrack(item) }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(10.dp)
-                ) {
-                    AlbumArtworkBox(artworkUri = item.artworkUrl, accentColorHex = 0xFF1DB954L, size = 46.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            text = "${item.artist} • ${item.album}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(onClick = { onPlayTrack(item) }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play on Spotify", tint = MaterialTheme.colorScheme.primary)
-                    }
                 }
             }
         }

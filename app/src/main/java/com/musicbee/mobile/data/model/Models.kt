@@ -128,24 +128,6 @@ data class OpenServerState(
     val tracks: List<Track> = emptyList()
 )
 
-data class SpotifyTrackItem(
-    val uri: String,
-    val title: String,
-    val artist: String,
-    val album: String,
-    val durationMs: Long,
-    val artworkUrl: String? = null
-)
-
-data class SpotifyState(
-    val clientId: String = "",
-    val isConnected: Boolean = false,
-    val isLoading: Boolean = false,
-    val displayName: String = "",
-    val statusMessage: String = "Enter your free Spotify Client ID to connect (Spotify Premium required for playback)",
-    val tracks: List<SpotifyTrackItem> = emptyList()
-)
-
 data class Playlist(
     val id: Long,
     val name: String,

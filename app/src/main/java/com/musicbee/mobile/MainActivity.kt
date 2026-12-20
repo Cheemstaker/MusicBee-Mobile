@@ -1,7 +1,6 @@
 package com.musicbee.mobile
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -52,24 +51,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MusicBeeApp(
                 viewModel = viewModel,
-                onRequestAudioPermission = ::requestAudioLibraryPermission,
-                onStartSpotifyAuth = { clientId ->
-                    startActivity(viewModel.spotifyClient.buildAuthorizationIntent(clientId))
-                }
+                onRequestAudioPermission = ::requestAudioLibraryPermission
             )
-        }
-        handleIncomingIntent(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleIncomingIntent(intent)
-    }
-
-    private fun handleIncomingIntent(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme == "musicbeemobile" && data.host == "spotify-callback") {
-            viewModel.handleSpotifyCallback(data)
         }
     }
 

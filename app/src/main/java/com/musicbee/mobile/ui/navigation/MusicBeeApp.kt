@@ -78,8 +78,7 @@ private data class NavTab(val label: String, val icon: ImageVector)
 @Composable
 fun MusicBeeApp(
     viewModel: MusicBeeViewModel,
-    onRequestAudioPermission: () -> Unit,
-    onStartSpotifyAuth: (String) -> Unit
+    onRequestAudioPermission: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val onlineState by viewModel.onlineState.collectAsState()
@@ -89,7 +88,6 @@ fun MusicBeeApp(
     val podcastFeeds by viewModel.podcastFeeds.collectAsState()
     val podcastEpisodes by viewModel.podcastEpisodes.collectAsState()
     val isLoadingPodcasts by viewModel.isLoadingPodcasts.collectAsState()
-    val spotifyState by viewModel.spotifyState.collectAsState()
 
     val tabs = remember {
         listOf(
@@ -201,7 +199,6 @@ fun MusicBeeApp(
                             podcastFeeds = podcastFeeds,
                             podcastEpisodes = podcastEpisodes,
                             isLoadingPodcasts = isLoadingPodcasts,
-                            spotifyState = spotifyState,
                             onEnsureOnlineLoaded = viewModel::ensureOnlineCatalogLoaded,
                             onOnlineSearchChanged = viewModel::onOnlineSearchQueryChanged,
                             onSelectOpenverseCategory = viewModel::loadOpenverseCategory,
@@ -219,11 +216,7 @@ fun MusicBeeApp(
                             onDisconnectOpenServer = viewModel::disconnectOpenServer,
                             onPlayServerTrack = viewModel::playTrack,
                             onLoadPodcastFeed = viewModel::loadPodcastFeed,
-                            onPlayPodcastEpisode = viewModel::playPodcastEpisode,
-                            onStartSpotifyAuth = onStartSpotifyAuth,
-                            onRefreshSpotify = viewModel::refreshSpotifyTracks,
-                            onPlaySpotifyTrack = viewModel::playSpotifyTrack,
-                            onDisconnectSpotify = viewModel::disconnectSpotify
+                            onPlayPodcastEpisode = viewModel::playPodcastEpisode
                         )
                         3 -> EqualizerScreen(
                             eqState = uiState.equalizer,

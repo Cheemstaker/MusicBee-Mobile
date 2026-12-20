@@ -6,8 +6,9 @@ A standalone native Android (**Kotlin + Jetpack Compose + Material 3 + Media3 Ex
 - **Full Library Browsing**: Tracks, Albums (artwork grid), Artists, Genres, Folders, and built-in **Internet Radio**.
 - **100% Zero-Cost Legal Online Streaming** (`com.musicbee.mobile.online`):
   - **Live Radio (Radio Browser API)**: Keyless global & Indian live radio directory with automatic mirror rotation (`all.api.radio-browser.info`), country/genre chips, search, and on-device favorites.
+  - **Free CC Music (Openverse + Internet Archive)**: Keyless Creative Commons & Public Domain music with automatic unlimited Internet Archive fallback and per-track License & Attribution dialog.
   - **On-Demand Online Music (Audius REST API v1)**: Free indie/electronic/hip-hop/lo-fi catalog with trending/genre discovery, 400ms debounced search, response caching, direct CDN streaming, and per-track License & Attribution dialog.
-  - **Podcasts (RSS)**, **Subsonic / Navidrome / Jellyfin**, and optional **Spotify Connect**.
+  - **Podcasts (RSS)** and **Subsonic / Navidrome / Jellyfin** self-hosted servers.
   - **Privacy & Compliance**: Zero dedicated backend, zero analytics SDKs, ephemeral streaming buffers only, and mandatory artist/source/license attribution.
 - **Local Device Audio Scanning**: Scans Android `MediaStore` and app music folders for `FLAC`, `WAV`, `OPUS`, `OGG`, `AAC`, `M4A`, and `MP3` files with embedded artwork extraction, ReplayGain parsing, `.lrc` lyrics, and lossless codec badges.
 - **Foreground Media Playback & Scrobbling**: Powered by Media3 `MusicBeePlaybackService` (`MediaLibraryService`) with `OkHttpDataSource`, HLS support, `WAKE_MODE_NETWORK`, automatic network-drop recovery, Android Auto browse tree, Home Screen Widget, and full `MediaSession` metadata compatible with the official **Last.fm** Android app.

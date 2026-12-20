@@ -35,11 +35,8 @@ import com.musicbee.mobile.data.model.PodcastFeed
 import com.musicbee.mobile.data.model.RadioStation
 import com.musicbee.mobile.data.model.RepeatMode
 import com.musicbee.mobile.data.model.ReplayGainMode
-import com.musicbee.mobile.data.model.SpotifyState
-import com.musicbee.mobile.data.model.SpotifyTrackItem
 import com.musicbee.mobile.data.model.Track
 import com.musicbee.mobile.data.streaming.OpenStreamingClient
-import com.musicbee.mobile.data.streaming.SpotifyClient
 import com.musicbee.mobile.online.bridge.LocalAudioBridge
 import com.musicbee.mobile.online.data.OnlineFavoriteEntity
 import com.musicbee.mobile.online.data.OnlineMusicDatabase
@@ -204,7 +201,6 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     private val dao = app.database.musicBeeDao()
     private val scanner = app.mediaScanner
     private val openStreamingClient = OpenStreamingClient(application)
-    val spotifyClient = SpotifyClient(application)
 
     // Isolated Zero-Cost Online Music package (Openverse + Audius + Radio Browser + online_music.db)
     private val onlineDao = OnlineMusicDatabase.getInstance(application).onlineMusicDao()
@@ -245,7 +241,6 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     val podcastFeeds: StateFlow<List<PodcastFeed>> = openStreamingClient.podcastFeeds
     val podcastEpisodes: StateFlow<List<PodcastEpisode>> = openStreamingClient.podcastEpisodes
     val isLoadingPodcasts: StateFlow<Boolean> = openStreamingClient.isLoadingPodcasts
-    val spotifyState: StateFlow<SpotifyState> = spotifyClient.state
 
     private var rawTracks: List<Track> = MediaStoreScanner.sampleShowcaseTracks()
     private var metadataMap: Map<Long, TrackMetadataEntity> = emptyMap()
@@ -917,7 +912,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
         persistSessionState()
     }
 
-    // ---- Open Streaming (Subsonic / Jellyfin / Podcasts) & Spotify ----
+    // ---- Open Streaming (Subsonic / Jellyfin / Podcasts) ----
 
     fun connectOpenServer(type: OpenServerType, url: String, username: String, password: String) {
         viewModelScope.launch {
@@ -949,26 +944,6 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
         )
         playTrack(asTrack, listOf(asTrack))
     }
-
-    fun handleSpotifyCallback(uri: Uri) {
-        viewModelScope.launch {
-            spotifyClient.handleAuthCallback(uri)
-        }
-    }
-
-    fun refreshSpotifyTracks() {
-        viewModelScope.launch {
-            spotifyClient.refreshLikedTracks()
-        }
-    }
-
-    fun playSpotifyTrack(track: SpotifyTrackItem) {
-        viewModelScope.launch {
-            spotifyClient.playSpotifyUri(track)
-        }
-    }
-
-    fun disconnectSpotify() = spotifyClient.disconnect()
 
     // ---- Zero-Cost Online Music (Openverse + Audius + Radio Browser) ----
 
