@@ -155,7 +155,7 @@ fun OnlineOpenverseTab(
 
         item {
             Text(
-                text = "Keyless Openverse • Free Creative Commons & Public Domain Music (Jamendo + Wikimedia)",
+                text = "Keyless Free CC Music • Openverse + Internet Archive (Jamendo, Wikimedia & Netlabels)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

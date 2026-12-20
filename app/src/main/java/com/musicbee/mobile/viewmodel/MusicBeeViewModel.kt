@@ -213,6 +213,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     private val radioBrowserProvider = RadioBrowserSourceProvider()
     private val onlineTrackRegistry = mutableMapOf<Long, UnifiedTrack>()
     private var onlineSearchDebounceJob: Job? = null
+    private var openverseLoadJob: Job? = null
+    private var audiusLoadJob: Job? = null
+    private var radioLoadJob: Job? = null
 
     private val prefs = application.getSharedPreferences("musicbee_session_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
@@ -1000,8 +1003,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadOpenverseCategory(category: String) {
+        openverseLoadJob?.cancel()
         _onlineState.update { it.copy(selectedOpenverseCategory = category, isLoadingOpenverse = true, openverseError = null) }
-        viewModelScope.launch {
+        openverseLoadJob = viewModelScope.launch {
             val res = openverseProvider.fetchFeatured(category)
             res.onSuccess { list ->
                 list.forEach { onlineTrackRegistry[it.numericId] = it }
@@ -1017,8 +1021,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun searchOpenverse(query: String) {
+        openverseLoadJob?.cancel()
         _onlineState.update { it.copy(isLoadingOpenverse = true, openverseError = null) }
-        viewModelScope.launch {
+        openverseLoadJob = viewModelScope.launch {
             val res = openverseProvider.search(query)
             res.onSuccess { list ->
                 list.forEach { onlineTrackRegistry[it.numericId] = it }
@@ -1030,8 +1035,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadAudiusGenre(genre: String) {
+        audiusLoadJob?.cancel()
         _onlineState.update { it.copy(selectedAudiusGenre = genre, isLoadingAudius = true, audiusError = null) }
-        viewModelScope.launch {
+        audiusLoadJob = viewModelScope.launch {
             val res = audiusProvider.fetchFeatured(genre)
             res.onSuccess { list ->
                 list.forEach { onlineTrackRegistry[it.numericId] = it }
@@ -1047,8 +1053,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun searchAudius(query: String) {
+        audiusLoadJob?.cancel()
         _onlineState.update { it.copy(isLoadingAudius = true, audiusError = null) }
-        viewModelScope.launch {
+        audiusLoadJob = viewModelScope.launch {
             val res = audiusProvider.search(query)
             res.onSuccess { list ->
                 list.forEach { onlineTrackRegistry[it.numericId] = it }
@@ -1060,8 +1067,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadRadioBrowserFilter(filter: String) {
+        radioLoadJob?.cancel()
         _onlineState.update { it.copy(selectedRadioFilter = filter, isLoadingRadio = true, radioError = null) }
-        viewModelScope.launch {
+        radioLoadJob = viewModelScope.launch {
             val res = radioBrowserProvider.fetchFeatured(filter)
             res.onSuccess { list ->
                 list.forEach { onlineTrackRegistry[it.numericId] = it }
@@ -1082,8 +1090,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun searchRadioBrowser(query: String) {
+        radioLoadJob?.cancel()
         _onlineState.update { it.copy(isLoadingRadio = true, radioError = null) }
-        viewModelScope.launch {
+        radioLoadJob = viewModelScope.launch {
             val res = radioBrowserProvider.search(query)
             res.onSuccess { list ->
                 list.forEach { onlineTrackRegistry[it.numericId] = it }
