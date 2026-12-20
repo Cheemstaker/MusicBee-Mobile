@@ -39,8 +39,16 @@ class OpenverseSourceProvider : MusicSourceProvider {
     private var openverseCooldownUntilMs: Long = 0L
 
     override suspend fun fetchFeatured(filter: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {
-        val q = filter.ifBlank { "chill" }
+        val q = if (filter.isBlank() || filter.equals("All", ignoreCase = true)) "music" else filter
         search(q)
+    }
+
+    suspend fun search(query: String, category: String): Result<List<UnifiedTrack>> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return fetchFeatured(category)
+        val useCat = category.isNotBlank() && !category.equals("All", ignoreCase = true)
+        val combined = if (useCat && !trimmed.contains(category, ignoreCase = true)) "$trimmed $category" else trimmed
+        return search(combined)
     }
 
     override suspend fun search(query: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {

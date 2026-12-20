@@ -62,13 +62,23 @@ class RadioBrowserSourceProvider : MusicSourceProvider {
         executeWithMirrorRotation(path, cacheKey)
     }
 
-    override suspend fun search(query: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {
+    override suspend fun search(query: String): Result<List<UnifiedTrack>> = search(query, "Global Top")
+
+    suspend fun search(query: String, filter: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
-        if (trimmed.isBlank()) return@withContext fetchFeatured("India")
-        val cacheKey = "radio_search:${trimmed.lowercase()}"
+        if (trimmed.isBlank()) return@withContext fetchFeatured(filter.ifBlank { "India" })
+        val normalizedFilter = filter.trim().lowercase()
+        val cacheKey = "radio_search:${trimmed.lowercase()}:$normalizedFilter"
         cache.get(cacheKey)?.let { return@withContext Result.success(it) }
 
-        val path = "/json/stations/search?name=${enc(trimmed)}&order=clickcount&reverse=true&hidebroken=true&limit=40"
+        val path = buildString {
+            append("/json/stations/search?name=${enc(trimmed)}&order=clickcount&reverse=true&hidebroken=true&limit=40")
+            when (normalizedFilter) {
+                "india" -> append("&countrycode=IN")
+                "", "global top" -> Unit
+                else -> append("&tag=${enc(normalizedFilter)}")
+            }
+        }
         executeWithMirrorRotation(path, cacheKey)
     }
 

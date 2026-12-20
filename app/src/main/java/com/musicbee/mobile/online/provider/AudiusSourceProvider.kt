@@ -58,13 +58,21 @@ class AudiusSourceProvider(context: Context) : MusicSourceProvider {
         executeTrackQuery(url, cacheKey)
     }
 
-    override suspend fun search(query: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {
+    override suspend fun search(query: String): Result<List<UnifiedTrack>> = search(query, "Trending")
+
+    suspend fun search(query: String, genre: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
-        if (trimmed.isBlank()) return@withContext fetchFeatured("Trending")
-        val cacheKey = "search:${trimmed.lowercase()}"
+        if (trimmed.isBlank()) return@withContext fetchFeatured(genre.ifBlank { "Trending" })
+        val useGenre = genre.isNotBlank() && !genre.equals("Trending", ignoreCase = true)
+        val cacheKey = "search:${trimmed.lowercase()}:${if (useGenre) genre.lowercase() else "all"}"
         cache.get(cacheKey)?.let { return@withContext Result.success(it) }
 
-        val url = "$BASE_URL/tracks/search?app_name=$APP_NAME&query=${enc(trimmed)}&limit=30"
+        val url = buildString {
+            append("$BASE_URL/tracks/search?app_name=$APP_NAME&query=${enc(trimmed)}&limit=30")
+            if (useGenre) {
+                append("&genre=${enc(genre)}")
+            }
+        }
         executeTrackQuery(url, cacheKey)
     }
 

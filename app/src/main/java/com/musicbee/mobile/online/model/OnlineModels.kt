@@ -48,7 +48,9 @@ data class UnifiedTrack(
 }
 
 data class OnlineMusicUiState(
-    val searchQuery: String = "",
+    val radioSearchQuery: String = "",
+    val openverseSearchQuery: String = "",
+    val audiusSearchQuery: String = "",
     val selectedOpenverseCategory: String = "Chill",
     val selectedAudiusGenre: String = "Trending",
     val selectedRadioFilter: String = "India",
@@ -69,7 +71,7 @@ data class OnlineMusicUiState(
 ) {
     companion object {
         val OPENVERSE_CATEGORIES = listOf(
-            "Chill", "Ambient", "Classical", "Piano", "Jazz",
+            "All", "Chill", "Ambient", "Classical", "Piano", "Jazz",
             "Electronic", "Acoustic", "Lo-Fi", "Rock", "Cinematic"
         )
         val AUDIUS_GENRES = listOf(

@@ -81,7 +81,7 @@ fun OnlineOpenverseTab(
 ) {
     var showFavoritesOnly by remember { mutableStateOf(false) }
     BackHandler(enabled = showFavoritesOnly) { showFavoritesOnly = false }
-    BackHandler(enabled = !showFavoritesOnly && state.searchQuery.isNotBlank()) { onSearchChanged("") }
+    BackHandler(enabled = !showFavoritesOnly && state.openverseSearchQuery.isNotBlank()) { onSearchChanged("") }
     val favoriteKeys = remember(state.favoriteTracks) { state.favoriteTracks.map { it.stableKey }.toSet() }
     val displayList = if (showFavoritesOnly) {
         state.favoriteTracks.filter { it.source == TrackSource.OPENVERSE }
@@ -107,12 +107,12 @@ fun OnlineOpenverseTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
-                    value = state.searchQuery,
+                    value = state.openverseSearchQuery,
                     onValueChange = onSearchChanged,
                     placeholder = { Text("Search free CC & PD music (Openverse)...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (state.searchQuery.isNotBlank()) {
+                        if (state.openverseSearchQuery.isNotBlank()) {
                             IconButton(onClick = { onSearchChanged("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear search")
                             }
@@ -184,6 +184,24 @@ fun OnlineOpenverseTab(
             }
         }
 
+        if (!state.isLoadingOpenverse && displayList.isEmpty() && state.openverseError == null) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showFavoritesOnly) "No saved Free CC tracks yet. Tap the heart on any track to save it."
+                        else "No Free CC tracks matched \"${state.openverseSearchQuery}\" in ${state.selectedOpenverseCategory}. Try \"All\" or another keyword.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+
         items(displayList, key = { it.stableKey }) { track ->
             UnifiedTrackRow(
                 track = track,
@@ -213,7 +231,7 @@ fun OnlineAudiusTab(
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
     BackHandler(enabled = showFavoritesOnly) { showFavoritesOnly = false }
-    BackHandler(enabled = !showFavoritesOnly && state.searchQuery.isNotBlank()) { onSearchChanged("") }
+    BackHandler(enabled = !showFavoritesOnly && state.audiusSearchQuery.isNotBlank()) { onSearchChanged("") }
     val favoriteKeys = remember(state.favoriteTracks) { state.favoriteTracks.map { it.stableKey }.toSet() }
     val displayList = if (showFavoritesOnly) {
         state.favoriteTracks.filter { it.source == TrackSource.AUDIUS }
@@ -239,12 +257,12 @@ fun OnlineAudiusTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
-                    value = state.searchQuery,
+                    value = state.audiusSearchQuery,
                     onValueChange = onSearchChanged,
                     placeholder = { Text("Search Audius tracks & artists...") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (state.searchQuery.isNotBlank()) {
+                        if (state.audiusSearchQuery.isNotBlank()) {
                             IconButton(onClick = { onSearchChanged("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear search")
                             }
@@ -264,7 +282,7 @@ fun OnlineAudiusTab(
             }
         }
 
-        if (state.recentSearches.isNotEmpty() && state.searchQuery.isBlank()) {
+        if (state.recentSearches.isNotEmpty() && state.audiusSearchQuery.isBlank()) {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(state.recentSearches) { q ->
@@ -409,7 +427,7 @@ fun OnlineRadioBrowserTab(
 ) {
     var showFavoritesOnly by remember { mutableStateOf(false) }
     BackHandler(enabled = showFavoritesOnly) { showFavoritesOnly = false }
-    BackHandler(enabled = !showFavoritesOnly && state.searchQuery.isNotBlank()) { onSearchChanged("") }
+    BackHandler(enabled = !showFavoritesOnly && state.radioSearchQuery.isNotBlank()) { onSearchChanged("") }
     val favoriteKeys = remember(state.favoriteTracks) { state.favoriteTracks.map { it.stableKey }.toSet() }
     val displayList = if (showFavoritesOnly) {
         state.favoriteTracks.filter { it.source == TrackSource.RADIO_BROWSER }
@@ -435,12 +453,12 @@ fun OnlineRadioBrowserTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
-                    value = state.searchQuery,
+                    value = state.radioSearchQuery,
                     onValueChange = onSearchChanged,
                     placeholder = { Text("Search global & Indian live radio...") },
                     leadingIcon = { Icon(Icons.Default.Radio, contentDescription = null) },
                     trailingIcon = {
-                        if (state.searchQuery.isNotBlank()) {
+                        if (state.radioSearchQuery.isNotBlank()) {
                             IconButton(onClick = { onSearchChanged("") }) {
                                 Icon(Icons.Default.Close, contentDescription = "Clear search")
                             }
@@ -508,6 +526,24 @@ fun OnlineRadioBrowserTab(
                         .padding(20.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+
+        if (!state.isLoadingRadio && displayList.isEmpty() && state.radioError == null) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showFavoritesOnly) "No saved radio stations yet."
+                        else "No live radio stations matched \"${state.radioSearchQuery}\" in ${state.selectedRadioFilter}. Try Global Top or another keyword.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
                 }
             }
         }

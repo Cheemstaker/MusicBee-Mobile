@@ -134,32 +134,83 @@ class SpotifyClient(private val context: Context) {
     }
 
     suspend fun refreshLikedTracks() = withContext(Dispatchers.IO) {
-        val token = prefs.getString("access_token", "") ?: return@withContext
+        var token = prefs.getString("access_token", "") ?: return@withContext
         if (token.isBlank()) return@withContext
-        _state.update { it.copy(isLoading = true) }
+        _state.update { it.copy(isLoading = true, statusMessage = "Loading Liked Songs...") }
         try {
-            val body = httpRequest("GET", "https://api.spotify.com/v1/me/tracks?limit=40", null, null, token)
-            val root = gson.fromJson(body, JsonObject::class.java)
-            val items = root.getAsJsonArray("items")
-            val tracks = items?.mapNotNull { el ->
-                val trackObj = el.asJsonObject.getAsJsonObject("track") ?: return@mapNotNull null
-                val uri = trackObj.get("uri")?.asString ?: return@mapNotNull null
-                val title = trackObj.get("name")?.asString ?: "Unknown"
-                val artistsArr = trackObj.getAsJsonArray("artists")
-                val artist = artistsArr?.joinToString(", ") { it.asJsonObject.get("name").asString } ?: "Unknown Artist"
-                val albumObj = trackObj.getAsJsonObject("album")
-                val album = albumObj?.get("name")?.asString ?: ""
-                val images = albumObj?.getAsJsonArray("images")
-                val artUrl = if (images != null && images.size() > 0) images[0].asJsonObject.get("url")?.asString else null
-                val durationMs = trackObj.get("duration_ms")?.asLong ?: 180_000L
-                SpotifyTrackItem(uri, title, artist, album, durationMs, artUrl)
-            } ?: emptyList()
+            val allTracks = mutableListOf<SpotifyTrackItem>()
+            var nextUrl: String? = "https://api.spotify.com/v1/me/tracks?limit=50&offset=0"
+            var totalCount = 0
+            var pageCount = 0
+            val maxPages = 40 // Up to 2,000 liked songs
 
+            while (nextUrl != null && pageCount < maxPages) {
+                val body = try {
+                    httpRequest("GET", nextUrl, null, null, token)
+                } catch (e: Exception) {
+                    if (e.message?.contains("HTTP 401") == true) {
+                        val refreshed = tryRefreshAccessToken()
+                        if (refreshed != null) {
+                            token = refreshed
+                            httpRequest("GET", nextUrl, null, null, token)
+                        } else {
+                            throw e
+                        }
+                    } else {
+                        throw e
+                    }
+                }
+
+                val root = gson.fromJson(body, JsonObject::class.java) ?: break
+                if (totalCount == 0) {
+                    totalCount = root.get("total")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                }
+                val items = root.getAsJsonArray("items")
+                val pageTracks = items?.mapNotNull { el ->
+                    val trackObj = el.asJsonObject.getAsJsonObject("track") ?: return@mapNotNull null
+                    val uri = trackObj.get("uri")?.takeIf { !it.isJsonNull }?.asString ?: return@mapNotNull null
+                    val title = trackObj.get("name")?.takeIf { !it.isJsonNull }?.asString ?: "Unknown"
+                    val artistsArr = trackObj.getAsJsonArray("artists")
+                    val artist = artistsArr?.joinToString(", ") {
+                        it.asJsonObject.get("name")?.asString ?: ""
+                    }?.ifBlank { "Unknown Artist" } ?: "Unknown Artist"
+                    val albumObj = trackObj.getAsJsonObject("album")
+                    val album = albumObj?.get("name")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                    val images = albumObj?.getAsJsonArray("images")
+                    val artUrl = if (images != null && images.size() > 0) images[0].asJsonObject.get("url")?.asString else null
+                    val durationMs = trackObj.get("duration_ms")?.takeIf { !it.isJsonNull }?.asLong ?: 180_000L
+                    SpotifyTrackItem(uri, title, artist, album, durationMs, artUrl)
+                } ?: emptyList()
+
+                allTracks.addAll(pageTracks)
+                pageCount++
+                nextUrl = root.get("next")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+
+                // Stream pages into UI progressively so the user sees tracks immediately
+                val snapshot = allTracks.distinctBy { it.uri }
+                val progressText = if (nextUrl != null && totalCount > snapshot.size) {
+                    "Connected as ${_state.value.displayName} • Loading ${snapshot.size} / $totalCount Liked Songs..."
+                } else {
+                    "Connected as ${_state.value.displayName} • ${snapshot.size} Liked Songs"
+                }
+                _state.update {
+                    it.copy(
+                        isLoading = nextUrl != null && pageCount < maxPages,
+                        tracks = snapshot,
+                        statusMessage = progressText
+                    )
+                }
+                if (nextUrl != null) {
+                    Thread.sleep(75L) // Gentle pacing to respect Spotify rate limits
+                }
+            }
+
+            val finalTracks = allTracks.distinctBy { it.uri }
             _state.update {
                 it.copy(
                     isLoading = false,
-                    tracks = tracks,
-                    statusMessage = "Connected as ${it.displayName} • ${tracks.size} Liked Songs"
+                    tracks = finalTracks,
+                    statusMessage = "Connected as ${it.displayName} • ${finalTracks.size} Liked Songs"
                 )
             }
         } catch (e: Exception) {
@@ -169,6 +220,30 @@ class SpotifyClient(private val context: Context) {
                     statusMessage = "Could not load Spotify tracks: ${e.message}"
                 )
             }
+        }
+    }
+
+    private fun tryRefreshAccessToken(): String? {
+        val clientId = prefs.getString("client_id", "")?.trim().orEmpty()
+        val refreshToken = prefs.getString("refresh_token", "")?.trim().orEmpty()
+        if (clientId.isBlank() || refreshToken.isBlank()) return null
+        return try {
+            val form = mapOf(
+                "client_id" to clientId,
+                "grant_type" to "refresh_token",
+                "refresh_token" to refreshToken
+            ).entries.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
+            val body = httpRequest("POST", "https://accounts.spotify.com/api/token", form, "application/x-www-form-urlencoded", null)
+            val obj = gson.fromJson(body, JsonObject::class.java)
+            val newAccess = obj?.get("access_token")?.takeIf { !it.isJsonNull }?.asString ?: return null
+            val newRefresh = obj.get("refresh_token")?.takeIf { !it.isJsonNull }?.asString
+            prefs.edit().apply {
+                putString("access_token", newAccess)
+                if (!newRefresh.isNullOrBlank()) putString("refresh_token", newRefresh)
+            }.apply()
+            newAccess
+        } catch (_: Exception) {
+            null
         }
     }
 

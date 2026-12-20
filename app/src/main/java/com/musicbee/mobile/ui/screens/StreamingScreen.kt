@@ -19,10 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -462,6 +464,21 @@ private fun SpotifyTab(
     onDisconnect: () -> Unit
 ) {
     var clientIdInput by remember(state.clientId) { mutableStateOf(state.clientId) }
+    var spotifySearchQuery by remember { mutableStateOf("") }
+    BackHandler(enabled = spotifySearchQuery.isNotBlank()) { spotifySearchQuery = "" }
+
+    val filteredTracks = remember(state.tracks, spotifySearchQuery) {
+        val q = spotifySearchQuery.trim().lowercase()
+        if (q.isBlank()) {
+            state.tracks
+        } else {
+            state.tracks.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q)
+            }
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -526,6 +543,27 @@ private fun SpotifyTab(
             }
         }
 
+        if (state.isConnected && state.tracks.isNotEmpty()) {
+            item {
+                OutlinedTextField(
+                    value = spotifySearchQuery,
+                    onValueChange = { spotifySearchQuery = it },
+                    placeholder = { Text("Filter ${state.tracks.size} Liked Songs...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (spotifySearchQuery.isNotBlank()) {
+                            IconButton(onClick = { spotifySearchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         if (state.isLoading) {
             item {
                 Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
@@ -534,7 +572,7 @@ private fun SpotifyTab(
             }
         }
 
-        items(state.tracks, key = { it.uri }) { item ->
+        items(filteredTracks, key = { it.uri }) { item ->
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
