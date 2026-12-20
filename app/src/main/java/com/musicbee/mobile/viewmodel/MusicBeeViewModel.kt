@@ -27,11 +27,19 @@ import com.musicbee.mobile.data.model.EqualizerState
 import com.musicbee.mobile.data.model.FolderSummary
 import com.musicbee.mobile.data.model.GenreSummary
 import com.musicbee.mobile.data.model.LibrarySortOption
+import com.musicbee.mobile.data.model.OpenServerState
+import com.musicbee.mobile.data.model.OpenServerType
 import com.musicbee.mobile.data.model.Playlist
+import com.musicbee.mobile.data.model.PodcastEpisode
+import com.musicbee.mobile.data.model.PodcastFeed
 import com.musicbee.mobile.data.model.RadioStation
 import com.musicbee.mobile.data.model.RepeatMode
 import com.musicbee.mobile.data.model.ReplayGainMode
+import com.musicbee.mobile.data.model.SpotifyState
+import com.musicbee.mobile.data.model.SpotifyTrackItem
 import com.musicbee.mobile.data.model.Track
+import com.musicbee.mobile.data.streaming.OpenStreamingClient
+import com.musicbee.mobile.data.streaming.SpotifyClient
 import com.musicbee.mobile.player.MusicBeePlaybackService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -177,6 +185,8 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     private val app = application as MusicBeeApplication
     private val dao = app.database.musicBeeDao()
     private val scanner = app.mediaScanner
+    private val openStreamingClient = OpenStreamingClient(application)
+    val spotifyClient = SpotifyClient(application)
     private val prefs = application.getSharedPreferences("musicbee_session_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
@@ -186,6 +196,12 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(loadInitialUiState())
     val uiState: StateFlow<MusicBeeUiState> = _uiState.asStateFlow()
+
+    val openServerState: StateFlow<OpenServerState> = openStreamingClient.serverState
+    val podcastFeeds: StateFlow<List<PodcastFeed>> = openStreamingClient.podcastFeeds
+    val podcastEpisodes: StateFlow<List<PodcastEpisode>> = openStreamingClient.podcastEpisodes
+    val isLoadingPodcasts: StateFlow<Boolean> = openStreamingClient.isLoadingPodcasts
+    val spotifyState: StateFlow<SpotifyState> = spotifyClient.state
 
     private var rawTracks: List<Track> = MediaStoreScanner.sampleShowcaseTracks()
     private var metadataMap: Map<Long, TrackMetadataEntity> = emptyMap()
@@ -827,6 +843,59 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
         }
         persistSessionState()
     }
+
+    // ---- Open Streaming (Subsonic / Jellyfin / Podcasts) & Spotify ----
+
+    fun connectOpenServer(type: OpenServerType, url: String, username: String, password: String) {
+        viewModelScope.launch {
+            openStreamingClient.connectOpenServer(type, url, username, password)
+        }
+    }
+
+    fun disconnectOpenServer() = openStreamingClient.disconnectServer()
+
+    fun loadPodcastFeed(url: String) {
+        viewModelScope.launch {
+            openStreamingClient.loadPodcastFeed(url)
+        }
+    }
+
+    fun playPodcastEpisode(episode: PodcastEpisode) {
+        val asTrack = Track(
+            id = (episode.id.hashCode().toLong() and 0x7FFFFFFFL) + 30_000_000L,
+            title = episode.title,
+            artist = episode.feedTitle,
+            album = "Podcasts",
+            genre = "Podcast",
+            durationMs = episode.durationMs,
+            bitrateKbps = 128,
+            format = "PODCAST",
+            contentUri = episode.audioUrl,
+            artworkUri = episode.artworkUrl,
+            isSampleTrack = false
+        )
+        playTrack(asTrack, listOf(asTrack))
+    }
+
+    fun handleSpotifyCallback(uri: Uri) {
+        viewModelScope.launch {
+            spotifyClient.handleAuthCallback(uri)
+        }
+    }
+
+    fun refreshSpotifyTracks() {
+        viewModelScope.launch {
+            spotifyClient.refreshLikedTracks()
+        }
+    }
+
+    fun playSpotifyTrack(track: SpotifyTrackItem) {
+        viewModelScope.launch {
+            spotifyClient.playSpotifyUri(track)
+        }
+    }
+
+    fun disconnectSpotify() = spotifyClient.disconnect()
 
     // ---- Settings ----
 

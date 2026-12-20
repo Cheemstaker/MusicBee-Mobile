@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Settings
@@ -50,6 +51,7 @@ import com.musicbee.mobile.ui.screens.LibraryScreen
 import com.musicbee.mobile.ui.screens.NowPlayingScreen
 import com.musicbee.mobile.ui.screens.PlaylistsScreen
 import com.musicbee.mobile.ui.screens.SettingsScreen
+import com.musicbee.mobile.ui.screens.StreamingScreen
 import com.musicbee.mobile.ui.screens.TagEditorDialog
 import com.musicbee.mobile.ui.theme.MusicBeeTheme
 import com.musicbee.mobile.viewmodel.MusicBeeViewModel
@@ -60,14 +62,21 @@ private data class NavTab(val label: String, val icon: ImageVector)
 @Composable
 fun MusicBeeApp(
     viewModel: MusicBeeViewModel,
-    onRequestAudioPermission: () -> Unit
+    onRequestAudioPermission: () -> Unit,
+    onStartSpotifyAuth: (String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val openServerState by viewModel.openServerState.collectAsState()
+    val podcastFeeds by viewModel.podcastFeeds.collectAsState()
+    val podcastEpisodes by viewModel.podcastEpisodes.collectAsState()
+    val isLoadingPodcasts by viewModel.isLoadingPodcasts.collectAsState()
+    val spotifyState by viewModel.spotifyState.collectAsState()
 
     val tabs = remember {
         listOf(
             NavTab("Library", Icons.Default.LibraryMusic),
             NavTab("Playlists", Icons.AutoMirrored.Filled.QueueMusic),
+            NavTab("Stream", Icons.Default.CloudQueue),
             NavTab("Equalizer", Icons.Default.Equalizer),
             NavTab("Settings", Icons.Default.Settings)
         )
@@ -125,7 +134,7 @@ fun MusicBeeApp(
                             onAddToPlaylist = { playlistPickerTrack = it },
                             onEditTags = { editingTrack = it },
                             onPlayRadio = viewModel::playRadioStation,
-                            onOpenEqualizer = { selectedTab = 2 },
+                            onOpenEqualizer = { selectedTab = 3 },
                             onRequestAudioPermission = onRequestAudioPermission,
                             onRescanLibrary = viewModel::scanLibrary
                         )
@@ -139,7 +148,23 @@ fun MusicBeeApp(
                             onCreatePlaylist = { name, desc -> viewModel.createPlaylist(name, desc) },
                             onDeletePlaylist = viewModel::deletePlaylist
                         )
-                        2 -> EqualizerScreen(
+                        2 -> StreamingScreen(
+                            openServerState = openServerState,
+                            podcastFeeds = podcastFeeds,
+                            podcastEpisodes = podcastEpisodes,
+                            isLoadingPodcasts = isLoadingPodcasts,
+                            spotifyState = spotifyState,
+                            onConnectOpenServer = viewModel::connectOpenServer,
+                            onDisconnectOpenServer = viewModel::disconnectOpenServer,
+                            onPlayServerTrack = viewModel::playTrack,
+                            onLoadPodcastFeed = viewModel::loadPodcastFeed,
+                            onPlayPodcastEpisode = viewModel::playPodcastEpisode,
+                            onStartSpotifyAuth = onStartSpotifyAuth,
+                            onRefreshSpotify = viewModel::refreshSpotifyTracks,
+                            onPlaySpotifyTrack = viewModel::playSpotifyTrack,
+                            onDisconnectSpotify = viewModel::disconnectSpotify
+                        )
+                        3 -> EqualizerScreen(
                             eqState = uiState.equalizer,
                             onBack = null,
                             onToggleEnabled = viewModel::toggleEqualizer,
@@ -152,10 +177,10 @@ fun MusicBeeApp(
                             onGaplessChanged = viewModel::setGapless,
                             onCrossfadeChanged = viewModel::setCrossfadeSeconds
                         )
-                        3 -> SettingsScreen(
+                        4 -> SettingsScreen(
                             state = uiState,
                             onSkinSelected = viewModel::setSkin,
-                            onOpenEqualizer = { selectedTab = 2 },
+                            onOpenEqualizer = { selectedTab = 3 },
                             onRequestAudioPermission = onRequestAudioPermission
                         )
                     }

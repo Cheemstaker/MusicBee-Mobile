@@ -96,6 +96,56 @@ data class LrcLine(
     val text: String
 )
 
+enum class OpenServerType(val label: String) {
+    SUBSONIC("Subsonic / Navidrome"),
+    JELLYFIN("Jellyfin")
+}
+
+data class PodcastFeed(
+    val url: String,
+    val title: String,
+    val author: String = "",
+    val artworkUrl: String? = null
+)
+
+data class PodcastEpisode(
+    val id: String,
+    val feedTitle: String,
+    val title: String,
+    val audioUrl: String,
+    val durationMs: Long = 0L,
+    val pubDate: String = "",
+    val artworkUrl: String? = null
+)
+
+data class OpenServerState(
+    val serverType: OpenServerType = OpenServerType.SUBSONIC,
+    val serverUrl: String = "",
+    val username: String = "",
+    val isConnected: Boolean = false,
+    val isLoading: Boolean = false,
+    val statusMessage: String = "Connect a Navidrome, Subsonic, or Jellyfin server",
+    val tracks: List<Track> = emptyList()
+)
+
+data class SpotifyTrackItem(
+    val uri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val artworkUrl: String? = null
+)
+
+data class SpotifyState(
+    val clientId: String = "",
+    val isConnected: Boolean = false,
+    val isLoading: Boolean = false,
+    val displayName: String = "",
+    val statusMessage: String = "Enter your free Spotify Client ID to connect (Spotify Premium required for playback)",
+    val tracks: List<SpotifyTrackItem> = emptyList()
+)
+
 data class Playlist(
     val id: Long,
     val name: String,
