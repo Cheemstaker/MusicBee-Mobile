@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Honeycomb hexagonal emblem in MusicBee amber gold -->
+    <path
+        android:fillColor="#F5A623"
+        android:pathData="M54,18 L85,36 L85,72 L54,90 L23,72 L23,36 Z" />
+    <path
+        android:fillColor="#14161B"
+        android:pathData="M54,26 L78,40 L78,68 L54,82 L30,68 L30,40 Z" />
+    <!-- Music note inside honeycomb -->
+    <path
+        android:fillColor="#FFB732"
+        android:pathData="M48,38 L66,34 L66,62 C66,65.3 63.3,68 60,68 C56.7,68 54,65.3 54,62 C54,58.7 56.7,56 60,56 C61.1,56 62.1,56.3 63,56.8 L63,41 L51,43.7 L51,65 C51,68.3 48.3,71 45,71 C41.7,71 39,68.3 39,65 C39,61.7 41.7,59 45,59 C46.1,59 47.1,59.3 48,59.8 Z" />
+</vector>
