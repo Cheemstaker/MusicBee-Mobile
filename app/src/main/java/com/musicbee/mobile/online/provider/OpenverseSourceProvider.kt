@@ -25,7 +25,7 @@ class OpenverseSourceProvider : MusicSourceProvider {
 
     private val client = OnlineHttpFactory.sharedClient
     private val gson = Gson()
-    private val cache = TtlCache<List<UnifiedTrack>>(ttlMs = 30 * 60 * 1000L)
+    private val cache = TtlCache<List<UnifiedTrack>>(ttlMs = 6 * 60 * 60 * 1000L)
 
     override suspend fun fetchFeatured(filter: String): Result<List<UnifiedTrack>> = withContext(Dispatchers.IO) {
         val q = filter.ifBlank { "chill" }
@@ -37,7 +37,8 @@ class OpenverseSourceProvider : MusicSourceProvider {
         val cacheKey = "ov:${trimmed.lowercase()}"
         cache.get(cacheKey)?.let { return@withContext Result.success(it) }
 
-        val url = "${BASE_URL}?q=${enc(trimmed)}&category=music&page_size=25"
+        // Anonymous Openverse requests allow max page_size=20 (higher values return HTTP 401)
+        val url = "${BASE_URL}?q=${enc(trimmed)}&category=music&page_size=20"
         val req = Request.Builder().url(url).get().build()
 
         try {
@@ -96,7 +97,11 @@ class OpenverseSourceProvider : MusicSourceProvider {
 
             val bitRateRaw = obj.get("bit_rate")?.takeIf { !it.isJsonNull }?.asInt ?: 0
             val bitrateKbps = if (bitRateRaw > 1000) bitRateRaw / 1000 else bitRateRaw
-            val format = obj.get("filetype")?.takeIf { !it.isJsonNull }?.asString?.uppercase()?.ifBlank { "MP3" } ?: "MP3"
+            val formatRaw = obj.get("filetype")?.takeIf { !it.isJsonNull }?.asString?.uppercase()?.ifBlank { "MP3" } ?: "MP3"
+            val format = if (formatRaw.startsWith("MP3")) "MP3" else formatRaw
+            val albumTitle = obj.getAsJsonObject("audio_set")
+                ?.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() }
+                ?: "Openverse ($provider)"
             val thumb = obj.get("thumbnail")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.startsWith("http") }
             val licCode = obj.get("license")?.takeIf { !it.isJsonNull }?.asString?.uppercase() ?: "CC"
             val licVer = obj.get("license_version")?.takeIf { !it.isJsonNull }?.asString ?: ""
@@ -111,7 +116,7 @@ class OpenverseSourceProvider : MusicSourceProvider {
                 sourceTrackId = id,
                 title = title,
                 artist = creator,
-                album = "Openverse ($provider)",
+                album = albumTitle,
                 genre = "Creative Commons",
                 durationMs = durationMs.coerceAtLeast(30_000L),
                 artworkUrl = thumb,
