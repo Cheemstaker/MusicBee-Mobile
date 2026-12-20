@@ -1,5 +1,15 @@
 package com.musicbee.mobile.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +78,7 @@ import com.musicbee.mobile.data.model.RadioStation
 import com.musicbee.mobile.data.model.Track
 import com.musicbee.mobile.ui.components.AlbumArtworkBox
 import com.musicbee.mobile.ui.components.AudioQualityBadge
+import com.musicbee.mobile.ui.components.bounceClick
 import com.musicbee.mobile.ui.components.formatDuration
 import com.musicbee.mobile.ui.theme.HoneyGold
 import com.musicbee.mobile.viewmodel.MusicBeeUiState
@@ -148,8 +159,10 @@ fun LibraryScreen(
                 IconButton(onClick = onOpenEqualizer) {
                     Icon(Icons.Default.Equalizer, contentDescription = "10-Band Equalizer")
                 }
-                IconButton(onClick = onRescanLibrary) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Rescan device audio")
+                if (!state.hasAudioPermission && state.usingSampleLibrary) {
+                    IconButton(onClick = onRescanLibrary) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Rescan device audio")
+                    }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
@@ -157,7 +170,11 @@ fun LibraryScreen(
             )
         )
 
-        if (searchExpanded) {
+        AnimatedVisibility(
+            visible = searchExpanded,
+            enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(150)) + shrinkVertically(tween(200))
+        ) {
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onSearchChanged,
@@ -170,7 +187,11 @@ fun LibraryScreen(
             )
         }
 
-        if (state.usingSampleLibrary) {
+        AnimatedVisibility(
+            visible = !state.hasAudioPermission && state.usingSampleLibrary,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
@@ -222,48 +243,58 @@ fun LibraryScreen(
             }
         }
 
-        when (selectedTab) {
-            0 -> TracksTab(
-                tracks = state.filteredTracks,
-                currentTrackId = state.currentTrack?.id,
-                onPlayTrack = { track -> onPlayTrack(track, state.filteredTracks) },
-                onShuffleAll = {
-                    val shuffled = state.filteredTracks.shuffled()
-                    if (shuffled.isNotEmpty()) onPlayTrack(shuffled.first(), shuffled)
-                },
-                onAddToQueue = onAddToQueue,
-                onAddToPlaylist = onAddToPlaylist,
-                onEditTags = onEditTags
-            )
-            1 -> AlbumsTab(
-                state = state,
-                onPlayAlbum = { tracks ->
-                    if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
-                }
-            )
-            2 -> ArtistsTab(
-                state = state,
-                onPlayArtist = { tracks ->
-                    if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
-                }
-            )
-            3 -> GenresTab(
-                state = state,
-                onPlayGenre = { tracks ->
-                    if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
-                }
-            )
-            4 -> FoldersTab(
-                state = state,
-                onPlayFolder = { tracks ->
-                    if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
-                }
-            )
-            5 -> RadioTab(
-                stations = state.radioStations,
-                activeStationId = state.activeRadioStation?.id,
-                onPlayRadio = onPlayRadio
-            )
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                    (fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { if (forward) -it / 8 else it / 8 })
+            },
+            label = "librarySubTab"
+        ) { tab ->
+            when (tab) {
+                0 -> TracksTab(
+                    tracks = state.filteredTracks,
+                    currentTrackId = state.currentTrack?.id,
+                    onPlayTrack = { track -> onPlayTrack(track, state.filteredTracks) },
+                    onShuffleAll = {
+                        val shuffled = state.filteredTracks.shuffled()
+                        if (shuffled.isNotEmpty()) onPlayTrack(shuffled.first(), shuffled)
+                    },
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onEditTags = onEditTags
+                )
+                1 -> AlbumsTab(
+                    state = state,
+                    onPlayAlbum = { tracks ->
+                        if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
+                    }
+                )
+                2 -> ArtistsTab(
+                    state = state,
+                    onPlayArtist = { tracks ->
+                        if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
+                    }
+                )
+                3 -> GenresTab(
+                    state = state,
+                    onPlayGenre = { tracks ->
+                        if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
+                    }
+                )
+                4 -> FoldersTab(
+                    state = state,
+                    onPlayFolder = { tracks ->
+                        if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
+                    }
+                )
+                5 -> RadioTab(
+                    stations = state.radioStations,
+                    activeStationId = state.activeRadioStation?.id,
+                    onPlayRadio = onPlayRadio
+                )
+            }
         }
     }
 }
@@ -337,7 +368,7 @@ fun TrackListRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .bounceClick(pressedScale = 0.985f, haptic = true, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         AlbumArtworkBox(
@@ -439,7 +470,9 @@ private fun AlbumsTab(
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.clickable { onPlayAlbum(album.tracks) }
+                modifier = Modifier.bounceClick(pressedScale = 0.96f, haptic = true) {
+                    onPlayAlbum(album.tracks)
+                }
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Box(

@@ -21,14 +21,27 @@ class MainActivity : ComponentActivity() {
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        if (results.values.any { it }) {
+        val audioGranted = hasAudioPermission()
+        viewModel.setAudioPermissionGranted(audioGranted)
+        if (!audioGranted && results.values.any { it }) {
             viewModel.scanLibrary()
         }
+    }
+
+    private fun hasAudioPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        viewModel.setAudioPermissionGranted(hasAudioPermission())
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -75,7 +88,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (missing.isEmpty()) {
-            viewModel.scanLibrary()
+            viewModel.setAudioPermissionGranted(true)
         } else {
             audioPermissionLauncher.launch(missing.toTypedArray())
         }

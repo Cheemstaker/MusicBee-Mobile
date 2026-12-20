@@ -1,5 +1,12 @@
 package com.musicbee.mobile.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -100,27 +107,37 @@ fun StreamingScreen(
             }
         }
 
-        when (selectedTab) {
-            0 -> PodcastsTab(
-                feeds = podcastFeeds,
-                episodes = podcastEpisodes,
-                isLoading = isLoadingPodcasts,
-                onLoadFeed = onLoadPodcastFeed,
-                onPlayEpisode = onPlayPodcastEpisode
-            )
-            1 -> OpenServerTab(
-                state = openServerState,
-                onConnect = onConnectOpenServer,
-                onDisconnect = onDisconnectOpenServer,
-                onPlayTrack = onPlayServerTrack
-            )
-            2 -> SpotifyTab(
-                state = spotifyState,
-                onStartAuth = onStartSpotifyAuth,
-                onRefresh = onRefreshSpotify,
-                onPlayTrack = onPlaySpotifyTrack,
-                onDisconnect = onDisconnectSpotify
-            )
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = {
+                val forward = targetState > initialState
+                (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                    (fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { if (forward) -it / 8 else it / 8 })
+            },
+            label = "streamingSubTab"
+        ) { tab ->
+            when (tab) {
+                0 -> PodcastsTab(
+                    feeds = podcastFeeds,
+                    episodes = podcastEpisodes,
+                    isLoading = isLoadingPodcasts,
+                    onLoadFeed = onLoadPodcastFeed,
+                    onPlayEpisode = onPlayPodcastEpisode
+                )
+                1 -> OpenServerTab(
+                    state = openServerState,
+                    onConnect = onConnectOpenServer,
+                    onDisconnect = onDisconnectOpenServer,
+                    onPlayTrack = onPlayServerTrack
+                )
+                2 -> SpotifyTab(
+                    state = spotifyState,
+                    onStartAuth = onStartSpotifyAuth,
+                    onRefresh = onRefreshSpotify,
+                    onPlayTrack = onPlaySpotifyTrack,
+                    onDisconnect = onDisconnectSpotify
+                )
+            }
         }
     }
 }

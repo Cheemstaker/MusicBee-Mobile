@@ -1,5 +1,15 @@
 package com.musicbee.mobile.ui.navigation
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +52,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbee.mobile.data.model.Track
@@ -88,6 +100,7 @@ fun MusicBeeApp(
     var showQueueSheet by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<Track?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<Track?>(null) }
+    val haptics = LocalHapticFeedback.current
 
     MusicBeeTheme(skin = uiState.skin) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -110,7 +123,12 @@ fun MusicBeeApp(
                             tabs.forEachIndexed { index, tab ->
                                 NavigationBarItem(
                                     selected = selectedTab == index,
-                                    onClick = { selectedTab = index },
+                                    onClick = {
+                                        if (selectedTab != index) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedTab = index
+                                        }
+                                    },
                                     icon = { Icon(tab.icon, contentDescription = tab.label) },
                                     label = { Text(tab.label, maxLines = 1) }
                                 )
@@ -119,12 +137,19 @@ fun MusicBeeApp(
                     }
                 }
             ) { innerPadding ->
-                Box(
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { if (forward) it / 10 else -it / 10 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { if (forward) -it / 10 else it / 10 })
+                    },
+                    label = "mainBottomTab",
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                ) {
-                    when (selectedTab) {
+                ) { tab ->
+                    when (tab) {
                         0 -> LibraryScreen(
                             state = uiState,
                             onSearchChanged = viewModel::setSearchQuery,
@@ -187,8 +212,12 @@ fun MusicBeeApp(
                 }
             }
 
-            // Full-screen Now Playing Overlay
-            if (showNowPlaying) {
+            // Full-screen Now Playing Overlay with smooth slide-up / fade transition
+            AnimatedVisibility(
+                visible = showNowPlaying,
+                enter = slideInVertically(tween(280)) { it / 2 } + fadeIn(tween(220)),
+                exit = slideOutVertically(tween(240)) { it / 2 } + fadeOut(tween(180))
+            ) {
                 NowPlayingScreen(
                     state = uiState,
                     onDismiss = { showNowPlaying = false },
@@ -209,8 +238,12 @@ fun MusicBeeApp(
                 )
             }
 
-            // Full-screen 10-Band Equalizer Overlay (when launched from Now Playing)
-            if (showEqualizerOverlay) {
+            // Full-screen 10-Band Equalizer Overlay with smooth slide transition
+            AnimatedVisibility(
+                visible = showEqualizerOverlay,
+                enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200)),
+                exit = slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(160))
+            ) {
                 EqualizerScreen(
                     eqState = uiState.equalizer,
                     onBack = { showEqualizerOverlay = false },

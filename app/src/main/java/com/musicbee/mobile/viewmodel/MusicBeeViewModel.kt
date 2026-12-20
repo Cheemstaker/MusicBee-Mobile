@@ -51,6 +51,7 @@ import java.io.File
 
 data class MusicBeeUiState(
     val skin: AppSkin = AppSkin.DARK_HONEY,
+    val hasAudioPermission: Boolean = false,
     val isScanningLibrary: Boolean = false,
     val usingSampleLibrary: Boolean = true,
     val searchQuery: String = "",
@@ -374,6 +375,13 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
                 }
                 _uiState.update { it.copy(userPlaylists = playlists) }
             }
+        }
+    }
+
+    fun setAudioPermissionGranted(granted: Boolean) {
+        _uiState.update { it.copy(hasAudioPermission = granted) }
+        if (granted) {
+            scanLibrary()
         }
     }
 
