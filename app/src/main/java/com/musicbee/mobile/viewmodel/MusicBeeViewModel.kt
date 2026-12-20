@@ -40,7 +40,18 @@ import com.musicbee.mobile.data.model.SpotifyTrackItem
 import com.musicbee.mobile.data.model.Track
 import com.musicbee.mobile.data.streaming.OpenStreamingClient
 import com.musicbee.mobile.data.streaming.SpotifyClient
+import com.musicbee.mobile.online.bridge.LocalAudioBridge
+import com.musicbee.mobile.online.data.OnlineFavoriteEntity
+import com.musicbee.mobile.online.data.OnlineMusicDatabase
+import com.musicbee.mobile.online.data.RecentOnlineSearchEntity
+import com.musicbee.mobile.online.model.LicenseInfo
+import com.musicbee.mobile.online.model.OnlineMusicUiState
+import com.musicbee.mobile.online.model.TrackSource
+import com.musicbee.mobile.online.model.UnifiedTrack
+import com.musicbee.mobile.online.provider.AudiusSourceProvider
+import com.musicbee.mobile.online.provider.RadioBrowserSourceProvider
 import com.musicbee.mobile.player.MusicBeePlaybackService
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -188,6 +199,14 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     private val scanner = app.mediaScanner
     private val openStreamingClient = OpenStreamingClient(application)
     val spotifyClient = SpotifyClient(application)
+
+    // Isolated Zero-Cost Online Music package (Audius + Radio Browser + online_music.db)
+    private val onlineDao = OnlineMusicDatabase.getInstance(application).onlineMusicDao()
+    private val audiusProvider = AudiusSourceProvider(application)
+    private val radioBrowserProvider = RadioBrowserSourceProvider()
+    private val onlineTrackRegistry = mutableMapOf<Long, UnifiedTrack>()
+    private var onlineSearchDebounceJob: Job? = null
+
     private val prefs = application.getSharedPreferences("musicbee_session_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
@@ -197,6 +216,17 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(loadInitialUiState())
     val uiState: StateFlow<MusicBeeUiState> = _uiState.asStateFlow()
+
+    private val _onlineState = MutableStateFlow(
+        OnlineMusicUiState(
+            hasAudiusApiKey = audiusProvider.hasApiKey(),
+            privacyNoticeDismissed = prefs.getBoolean("online_privacy_dismissed", false)
+        )
+    )
+    val onlineState: StateFlow<OnlineMusicUiState> = _onlineState.asStateFlow()
+
+    val isBuffering: StateFlow<Boolean> = MusicBeePlaybackService.isBuffering
+    val playbackNotice: StateFlow<String?> = MusicBeePlaybackService.playbackNotice
 
     val openServerState: StateFlow<OpenServerState> = openStreamingClient.serverState
     val podcastFeeds: StateFlow<List<PodcastFeed>> = openStreamingClient.podcastFeeds
@@ -210,8 +240,24 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     init {
         connectToPlaybackService(application)
         observeDatabase()
+        observeOnlineDatabase()
         scanLibrary()
         startPlaybackTicker()
+    }
+
+    private fun observeOnlineDatabase() {
+        viewModelScope.launch {
+            onlineDao.observeFavorites().collect { list ->
+                val mapped = list.map { it.toUnifiedTrack() }
+                mapped.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update { it.copy(favoriteTracks = mapped) }
+            }
+        }
+        viewModelScope.launch {
+            onlineDao.observeRecentSearches().collect { list ->
+                _onlineState.update { it.copy(recentSearches = list.map { e -> e.query }) }
+            }
+        }
     }
 
     private fun loadInitialUiState(): MusicBeeUiState {
@@ -904,6 +950,171 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun disconnectSpotify() = spotifyClient.disconnect()
+
+    // ---- Zero-Cost Online Music (Audius + Radio Browser) ----
+
+    fun ensureOnlineCatalogLoaded() {
+        val current = _onlineState.value
+        if (current.radioStations.isEmpty() && !current.isLoadingRadio) {
+            loadRadioBrowserFilter(current.selectedRadioFilter)
+        }
+        if (current.audiusTracks.isEmpty() && !current.isLoadingAudius) {
+            loadAudiusGenre(current.selectedAudiusGenre)
+        }
+    }
+
+    fun onOnlineSearchQueryChanged(query: String, isRadioTab: Boolean) {
+        _onlineState.update { it.copy(searchQuery = query) }
+        onlineSearchDebounceJob?.cancel()
+        onlineSearchDebounceJob = viewModelScope.launch {
+            delay(400L) // 400ms debounce to protect free quotas
+            val trimmed = query.trim()
+            if (trimmed.length >= 2) {
+                onlineDao.upsertSearch(RecentOnlineSearchEntity(trimmed))
+            }
+            if (isRadioTab) {
+                if (trimmed.isBlank()) loadRadioBrowserFilter(_onlineState.value.selectedRadioFilter)
+                else searchRadioBrowser(trimmed)
+            } else {
+                if (trimmed.isBlank()) loadAudiusGenre(_onlineState.value.selectedAudiusGenre)
+                else searchAudius(trimmed)
+            }
+        }
+    }
+
+    fun loadAudiusGenre(genre: String) {
+        _onlineState.update { it.copy(selectedAudiusGenre = genre, isLoadingAudius = true, audiusError = null) }
+        viewModelScope.launch {
+            val res = audiusProvider.fetchFeatured(genre)
+            res.onSuccess { list ->
+                list.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update {
+                    it.copy(audiusTracks = list, isLoadingAudius = false, audiusError = null)
+                }
+            }.onFailure { err ->
+                _onlineState.update {
+                    it.copy(isLoadingAudius = false, audiusError = err.message ?: "Audius unavailable")
+                }
+            }
+        }
+    }
+
+    private fun searchAudius(query: String) {
+        _onlineState.update { it.copy(isLoadingAudius = true, audiusError = null) }
+        viewModelScope.launch {
+            val res = audiusProvider.search(query)
+            res.onSuccess { list ->
+                list.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update { it.copy(audiusTracks = list, isLoadingAudius = false, audiusError = null) }
+            }.onFailure { err ->
+                _onlineState.update { it.copy(isLoadingAudius = false, audiusError = err.message) }
+            }
+        }
+    }
+
+    fun loadRadioBrowserFilter(filter: String) {
+        _onlineState.update { it.copy(selectedRadioFilter = filter, isLoadingRadio = true, radioError = null) }
+        viewModelScope.launch {
+            val res = radioBrowserProvider.fetchFeatured(filter)
+            res.onSuccess { list ->
+                list.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update {
+                    it.copy(
+                        radioStations = list,
+                        isLoadingRadio = false,
+                        radioError = null,
+                        activeRadioMirror = radioBrowserProvider.activeMirrorHost
+                    )
+                }
+            }.onFailure { err ->
+                _onlineState.update {
+                    it.copy(isLoadingRadio = false, radioError = err.message ?: "Radio Browser unreachable")
+                }
+            }
+        }
+    }
+
+    private fun searchRadioBrowser(query: String) {
+        _onlineState.update { it.copy(isLoadingRadio = true, radioError = null) }
+        viewModelScope.launch {
+            val res = radioBrowserProvider.search(query)
+            res.onSuccess { list ->
+                list.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update {
+                    it.copy(
+                        radioStations = list,
+                        isLoadingRadio = false,
+                        radioError = null,
+                        activeRadioMirror = radioBrowserProvider.activeMirrorHost
+                    )
+                }
+            }.onFailure { err ->
+                _onlineState.update { it.copy(isLoadingRadio = false, radioError = err.message) }
+            }
+        }
+    }
+
+    fun playUnifiedTrack(unified: UnifiedTrack, contextList: List<UnifiedTrack>) {
+        viewModelScope.launch {
+            // Re-resolve stream URL freshly from stable source + sourceTrackId (prevents expired URL errors)
+            val resolvedUrl = when (unified.source) {
+                TrackSource.AUDIUS -> audiusProvider.resolveStreamUrl(unified)
+                TrackSource.RADIO_BROWSER -> radioBrowserProvider.resolveStreamUrl(unified)
+                else -> unified.streamUrl
+            }
+            val freshUnified = unified.copy(streamUrl = resolvedUrl)
+            onlineTrackRegistry[freshUnified.numericId] = freshUnified
+
+            val playableQueue = contextList.map { item ->
+                val resolvedItem = if (item.stableKey == freshUnified.stableKey) freshUnified else item
+                onlineTrackRegistry[resolvedItem.numericId] = resolvedItem
+                LocalAudioBridge.toPlayableTrack(resolvedItem)
+            }
+            val playableTarget = LocalAudioBridge.toPlayableTrack(freshUnified)
+            playTrack(playableTarget, playableQueue)
+        }
+    }
+
+    fun addUnifiedTrackToQueue(unified: UnifiedTrack) {
+        viewModelScope.launch {
+            val resolvedUrl = when (unified.source) {
+                TrackSource.AUDIUS -> audiusProvider.resolveStreamUrl(unified)
+                TrackSource.RADIO_BROWSER -> radioBrowserProvider.resolveStreamUrl(unified)
+                else -> unified.streamUrl
+            }
+            val fresh = unified.copy(streamUrl = resolvedUrl)
+            onlineTrackRegistry[fresh.numericId] = fresh
+            addToQueue(LocalAudioBridge.toPlayableTrack(fresh))
+        }
+    }
+
+    fun toggleOnlineFavorite(track: UnifiedTrack) {
+        viewModelScope.launch {
+            if (onlineDao.isFavorite(track.stableKey)) {
+                onlineDao.deleteFavorite(track.stableKey)
+            } else {
+                onlineDao.insertFavorite(OnlineFavoriteEntity.fromUnifiedTrack(track))
+            }
+        }
+    }
+
+    fun saveCustomAudiusApiKey(key: String) {
+        audiusProvider.saveCustomApiKey(key)
+        _onlineState.update { it.copy(hasAudiusApiKey = audiusProvider.hasApiKey()) }
+        loadAudiusGenre(_onlineState.value.selectedAudiusGenre)
+    }
+
+    fun dismissOnlinePrivacyNotice() {
+        prefs.edit().putBoolean("online_privacy_dismissed", true).apply()
+        _onlineState.update { it.copy(privacyNoticeDismissed = true) }
+    }
+
+    fun getLicenseForTrack(track: Track?): LicenseInfo? {
+        if (track == null) return null
+        return onlineTrackRegistry[track.id]?.license ?: LocalAudioBridge.fromLocalTrack(track).license
+    }
+
+    fun clearPlaybackNotice() = MusicBeePlaybackService.clearPlaybackNotice()
 
     // ---- Settings ----
 

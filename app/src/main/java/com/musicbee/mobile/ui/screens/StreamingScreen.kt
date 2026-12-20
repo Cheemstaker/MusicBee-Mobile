@@ -36,13 +36,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,10 @@ import com.musicbee.mobile.data.model.PodcastFeed
 import com.musicbee.mobile.data.model.SpotifyState
 import com.musicbee.mobile.data.model.SpotifyTrackItem
 import com.musicbee.mobile.data.model.Track
+import com.musicbee.mobile.online.model.OnlineMusicUiState
+import com.musicbee.mobile.online.model.UnifiedTrack
+import com.musicbee.mobile.online.ui.OnlineAudiusTab
+import com.musicbee.mobile.online.ui.OnlineRadioBrowserTab
 import com.musicbee.mobile.ui.components.AlbumArtworkBox
 import com.musicbee.mobile.ui.components.AudioQualityBadge
 import com.musicbee.mobile.ui.components.formatDuration
@@ -68,11 +73,22 @@ import com.musicbee.mobile.ui.theme.StatusConnected
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StreamingScreen(
+    onlineState: OnlineMusicUiState,
     openServerState: OpenServerState,
     podcastFeeds: List<PodcastFeed>,
     podcastEpisodes: List<PodcastEpisode>,
     isLoadingPodcasts: Boolean,
     spotifyState: SpotifyState,
+    onEnsureOnlineLoaded: () -> Unit,
+    onOnlineSearchChanged: (String, Boolean) -> Unit,
+    onSelectAudiusGenre: (String) -> Unit,
+    onSelectRadioFilter: (String) -> Unit,
+    onPlayUnifiedTrack: (UnifiedTrack, List<UnifiedTrack>) -> Unit,
+    onAddUnifiedToQueue: (UnifiedTrack) -> Unit,
+    onToggleOnlineFavorite: (UnifiedTrack) -> Unit,
+    onSaveAudiusApiKey: (String) -> Unit,
+    onDismissOnlinePrivacy: () -> Unit,
+    onInspectLicense: (UnifiedTrack) -> Unit,
     onConnectOpenServer: (OpenServerType, String, String, String) -> Unit,
     onDisconnectOpenServer: () -> Unit,
     onPlayServerTrack: (Track, List<Track>) -> Unit,
@@ -83,20 +99,25 @@ fun StreamingScreen(
     onPlaySpotifyTrack: (SpotifyTrackItem) -> Unit,
     onDisconnectSpotify: () -> Unit
 ) {
-    val tabs = listOf("Podcasts", "Subsonic / Jellyfin", "Spotify")
+    val tabs = listOf("Live Radio", "Online Music", "Podcasts", "Subsonic / Jellyfin", "Spotify")
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        onEnsureOnlineLoaded()
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text("Streaming & Podcasts") },
+            title = { Text("Online & Streaming") },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background
             )
         )
 
-        TabRow(
+        ScrollableTabRow(
             selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = MaterialTheme.colorScheme.background,
+            edgePadding = 12.dp
         ) {
             tabs.forEachIndexed { idx, label ->
                 Tab(
@@ -117,20 +138,42 @@ fun StreamingScreen(
             label = "streamingSubTab"
         ) { tab ->
             when (tab) {
-                0 -> PodcastsTab(
+                0 -> OnlineRadioBrowserTab(
+                    state = onlineState,
+                    onSearchChanged = { onOnlineSearchChanged(it, true) },
+                    onSelectFilter = onSelectRadioFilter,
+                    onPlayStation = onPlayUnifiedTrack,
+                    onToggleFavorite = onToggleOnlineFavorite,
+                    onDismissPrivacyNotice = onDismissOnlinePrivacy,
+                    onRetry = { onSelectRadioFilter(onlineState.selectedRadioFilter) },
+                    onInspectLicense = onInspectLicense
+                )
+                1 -> OnlineAudiusTab(
+                    state = onlineState,
+                    onSearchChanged = { onOnlineSearchChanged(it, false) },
+                    onSelectGenre = onSelectAudiusGenre,
+                    onPlayTrack = onPlayUnifiedTrack,
+                    onAddToQueue = onAddUnifiedToQueue,
+                    onToggleFavorite = onToggleOnlineFavorite,
+                    onSaveApiKey = onSaveAudiusApiKey,
+                    onDismissPrivacyNotice = onDismissOnlinePrivacy,
+                    onRetry = { onSelectAudiusGenre(onlineState.selectedAudiusGenre) },
+                    onInspectLicense = onInspectLicense
+                )
+                2 -> PodcastsTab(
                     feeds = podcastFeeds,
                     episodes = podcastEpisodes,
                     isLoading = isLoadingPodcasts,
                     onLoadFeed = onLoadPodcastFeed,
                     onPlayEpisode = onPlayPodcastEpisode
                 )
-                1 -> OpenServerTab(
+                3 -> OpenServerTab(
                     state = openServerState,
                     onConnect = onConnectOpenServer,
                     onDisconnect = onDisconnectOpenServer,
                     onPlayTrack = onPlayServerTrack
                 )
-                2 -> SpotifyTab(
+                4 -> SpotifyTab(
                     state = spotifyState,
                     onStartAuth = onStartSpotifyAuth,
                     onRefresh = onRefreshSpotify,

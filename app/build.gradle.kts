@@ -1,9 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val audiusApiKey = localProps.getProperty("AUDIUS_API_KEY", "").trim().replace("\"", "\\\"")
 
 android {
     namespace = "com.musicbee.mobile"
@@ -17,6 +25,7 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "AUDIUS_API_KEY", "\"$audiusApiKey\"")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -43,6 +52,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -59,10 +69,13 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
 
-    // Media3 (ExoPlayer + MediaSession for background audio & lockscreen controls)
+    // Media3 (ExoPlayer + HLS + OkHttpDataSource + MediaSession for background audio & lockscreen controls)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
+    implementation(libs.okhttp)
 
     // Room local database for playlists, ratings, play counts, tags & sync history
     implementation(libs.androidx.room.runtime)

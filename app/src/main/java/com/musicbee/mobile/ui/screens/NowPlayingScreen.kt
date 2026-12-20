@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
@@ -51,6 +52,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -77,18 +79,25 @@ import androidx.palette.graphics.Palette
 import com.musicbee.mobile.data.local.AudioTagHelper
 import com.musicbee.mobile.data.model.RepeatMode
 import com.musicbee.mobile.data.model.Track
+import com.musicbee.mobile.online.model.LicenseInfo
 import com.musicbee.mobile.ui.components.AlbumArtworkBox
 import com.musicbee.mobile.ui.components.AudioQualityBadge
 import com.musicbee.mobile.ui.components.StarRatingBar
 import com.musicbee.mobile.ui.components.bounceClick
 import com.musicbee.mobile.ui.components.formatDuration
 import com.musicbee.mobile.ui.theme.LovedHeart
+import com.musicbee.mobile.ui.theme.StatusError
 import com.musicbee.mobile.viewmodel.MusicBeeUiState
 import java.io.File
 
 @Composable
 fun NowPlayingScreen(
     state: MusicBeeUiState,
+    isBuffering: Boolean,
+    playbackNotice: String?,
+    licenseInfo: LicenseInfo?,
+    onDismissNotice: () -> Unit,
+    onShowLicense: () -> Unit,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -191,7 +200,42 @@ fun NowPlayingScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+
+            if (isBuffering) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
+            }
+
+            if (!playbackNotice.isNullOrBlank()) {
+                Surface(
+                    color = StatusError.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = playbackNotice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StatusError,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onDismissNotice) {
+                            Text("OK")
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
 
             // Artwork or Synchronized LRC Lyrics panel
             if (showLyrics && track != null && radio == null) {
@@ -466,6 +510,20 @@ fun NowPlayingScreen(
                         onClick = { onEditTags(track) },
                         label = { Text("Tags") },
                         leadingIcon = { Icon(Icons.Default.Tag, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    )
+                }
+            }
+
+            if (licenseInfo != null) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.Start,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    AssistChip(
+                        onClick = onShowLicense,
+                        label = { Text("${licenseInfo.providerName} • License & Attribution") },
+                        leadingIcon = { Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
                 }
             }

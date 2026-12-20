@@ -1,17 +1,29 @@
 package com.musicbee.mobile.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -22,21 +34,30 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.musicbee.mobile.MainActivity
 import com.musicbee.mobile.data.model.EqualizerState
 import com.musicbee.mobile.data.model.ReplayGainMode
+import com.musicbee.mobile.online.provider.OnlineHttpFactory
 import com.musicbee.mobile.widget.MusicBeeWidgetProvider
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.pow
 
 /**
  * Foreground Media3 MediaLibraryService providing:
- * - Gapless full-queue playback & lock-screen / Bluetooth AVRCP controls
- * - Android MediaStyle notification (compatible with Last.fm Android app)
+ * - Unified local (FLAC/MP3/WAV) + online (Audius / Radio Browser / HLS / Podcasts) playback
+ * - OkHttpDataSource with redirects, 8s/15s timeouts, custom User-Agent, and WAKE_MODE_NETWORK
+ * - ConnectivityManager auto-recovery on network drop & 404/410 auto-skip
  * - Hardware 10-band AudioFX EQ & real ReplayGain loudness normalization
- * - Android Auto browse tree (Root -> All Tracks)
- * - Live Home Screen Widget updates & transport intents
+ * - Android Auto browse tree & live Home Screen Widget updates
  */
 class MusicBeePlaybackService : MediaLibraryService() {
 
     private var mediaLibrarySession: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pausedForNetworkDrop: Boolean = false
+    private var resumePositionOnReconnectMs: Long = 0L
 
     companion object {
         const val EXTRA_RG_TRACK_DB = "rg_track_db"
@@ -57,6 +78,16 @@ class MusicBeePlaybackService : MediaLibraryService() {
         private var activePlayerRef: ExoPlayer? = null
         @Volatile
         var browseableTracks: List<MediaItem> = emptyList()
+
+        private val _isBuffering = MutableStateFlow(false)
+        val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
+
+        private val _playbackNotice = MutableStateFlow<String?>(null)
+        val playbackNotice: StateFlow<String?> = _playbackNotice.asStateFlow()
+
+        fun clearPlaybackNotice() {
+            _playbackNotice.value = null
+        }
 
         fun applyEqualizerState(state: EqualizerState) {
             latestEqState = state
@@ -98,15 +129,25 @@ class MusicBeePlaybackService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        // Shared OkHttpDataSource (redirects + timeouts + User-Agent) wrapped by DefaultDataSource for local + online + HLS
+        val okHttpFactory = OkHttpDataSource.Factory(OnlineHttpFactory.sharedClient)
+        val dataSourceFactory = DefaultDataSource.Factory(this, okHttpFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         activePlayerRef = player
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                _isBuffering.value = (playbackState == Player.STATE_BUFFERING)
                 if (playbackState == Player.STATE_READY) {
+                    _playbackNotice.value = null
+                    pausedForNetworkDrop = false
                     val sid = player.audioSessionId
                     if (sid != 0 && sid != currentAudioSessionId) {
                         currentAudioSessionId = sid
@@ -120,6 +161,7 @@ class MusicBeePlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                _playbackNotice.value = null
                 applyReplayGainToPlayer(player)
                 pushWidgetUpdate()
             }
@@ -127,7 +169,35 @@ class MusicBeePlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 pushWidgetUpdate()
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                _isBuffering.value = false
+                val cause = error.cause
+                when {
+                    cause is HttpDataSource.InvalidResponseCodeException && (cause.responseCode == 404 || cause.responseCode == 410) -> {
+                        _playbackNotice.value = "Track no longer available — skipping"
+                        if (player.hasNextMediaItem()) {
+                            player.seekToNextMediaItem()
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+                    cause is HttpDataSource.InvalidResponseCodeException -> {
+                        _playbackNotice.value = "Stream error (HTTP ${cause.responseCode}). Try another track or Live Radio."
+                    }
+                    isStreamingCurrentItem() -> {
+                        pausedForNetworkDrop = true
+                        resumePositionOnReconnectMs = player.currentPosition.coerceAtLeast(0L)
+                        _playbackNotice.value = "Waiting for connection…"
+                    }
+                    else -> {
+                        _playbackNotice.value = "Playback error: ${error.message ?: "Unable to play item"}"
+                    }
+                }
+            }
         })
+
+        registerNetworkRecoveryCallback()
 
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -214,6 +284,50 @@ class MusicBeePlaybackService : MediaLibraryService() {
             .build()
     }
 
+    private fun isStreamingCurrentItem(): Boolean {
+        val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme?.lowercase()
+        return scheme == "http" || scheme == "https"
+    }
+
+    private fun registerNetworkRecoveryCallback() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            connectivityManager = cm
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    mainHandler.post {
+                        if (isStreamingCurrentItem() && player.isPlaying) {
+                            pausedForNetworkDrop = true
+                            resumePositionOnReconnectMs = player.currentPosition.coerceAtLeast(0L)
+                            player.pause()
+                            _playbackNotice.value = "Waiting for connection…"
+                        }
+                    }
+                }
+
+                override fun onAvailable(network: Network) {
+                    mainHandler.post {
+                        if (pausedForNetworkDrop && isStreamingCurrentItem()) {
+                            pausedForNetworkDrop = false
+                            _playbackNotice.value = "Reconnected — resuming stream"
+                            player.prepare()
+                            if (resumePositionOnReconnectMs > 0L && !player.isCurrentMediaItemLive) {
+                                player.seekTo(resumePositionOnReconnectMs)
+                            }
+                            player.play()
+                        }
+                    }
+                }
+            }
+            networkCallback = callback
+            cm.registerNetworkCallback(request, callback)
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_WIDGET_PLAY_PAUSE -> {
@@ -249,6 +363,12 @@ class MusicBeePlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        networkCallback?.let { cb ->
+            try {
+                connectivityManager?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+        }
         eqController.release()
         currentAudioSessionId = 0
         activePlayerRef = null

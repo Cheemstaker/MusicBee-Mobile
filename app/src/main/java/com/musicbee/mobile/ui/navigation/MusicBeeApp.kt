@@ -57,6 +57,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musicbee.mobile.data.model.Track
+import com.musicbee.mobile.online.model.LicenseInfo
+import com.musicbee.mobile.online.ui.LicenseAttributionDialog
 import com.musicbee.mobile.ui.components.MiniPlayerBar
 import com.musicbee.mobile.ui.screens.EqualizerScreen
 import com.musicbee.mobile.ui.screens.LibraryScreen
@@ -78,6 +80,9 @@ fun MusicBeeApp(
     onStartSpotifyAuth: (String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val onlineState by viewModel.onlineState.collectAsState()
+    val isBuffering by viewModel.isBuffering.collectAsState()
+    val playbackNotice by viewModel.playbackNotice.collectAsState()
     val openServerState by viewModel.openServerState.collectAsState()
     val podcastFeeds by viewModel.podcastFeeds.collectAsState()
     val podcastEpisodes by viewModel.podcastEpisodes.collectAsState()
@@ -100,6 +105,7 @@ fun MusicBeeApp(
     var showQueueSheet by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<Track?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<Track?>(null) }
+    var licenseDialogData by remember { mutableStateOf<Triple<String, String, LicenseInfo>?>(null) }
     val haptics = LocalHapticFeedback.current
 
     MusicBeeTheme(skin = uiState.skin) {
@@ -174,11 +180,24 @@ fun MusicBeeApp(
                             onDeletePlaylist = viewModel::deletePlaylist
                         )
                         2 -> StreamingScreen(
+                            onlineState = onlineState,
                             openServerState = openServerState,
                             podcastFeeds = podcastFeeds,
                             podcastEpisodes = podcastEpisodes,
                             isLoadingPodcasts = isLoadingPodcasts,
                             spotifyState = spotifyState,
+                            onEnsureOnlineLoaded = viewModel::ensureOnlineCatalogLoaded,
+                            onOnlineSearchChanged = viewModel::onOnlineSearchQueryChanged,
+                            onSelectAudiusGenre = viewModel::loadAudiusGenre,
+                            onSelectRadioFilter = viewModel::loadRadioBrowserFilter,
+                            onPlayUnifiedTrack = viewModel::playUnifiedTrack,
+                            onAddUnifiedToQueue = viewModel::addUnifiedTrackToQueue,
+                            onToggleOnlineFavorite = viewModel::toggleOnlineFavorite,
+                            onSaveAudiusApiKey = viewModel::saveCustomAudiusApiKey,
+                            onDismissOnlinePrivacy = viewModel::dismissOnlinePrivacyNotice,
+                            onInspectLicense = { ut ->
+                                licenseDialogData = Triple(ut.title, ut.artist, ut.license)
+                            },
                             onConnectOpenServer = viewModel::connectOpenServer,
                             onDisconnectOpenServer = viewModel::disconnectOpenServer,
                             onPlayServerTrack = viewModel::playTrack,
@@ -218,8 +237,19 @@ fun MusicBeeApp(
                 enter = slideInVertically(tween(280)) { it / 2 } + fadeIn(tween(220)),
                 exit = slideOutVertically(tween(240)) { it / 2 } + fadeOut(tween(180))
             ) {
+                val currentLicense = viewModel.getLicenseForTrack(uiState.currentTrack)
                 NowPlayingScreen(
                     state = uiState,
+                    isBuffering = isBuffering,
+                    playbackNotice = playbackNotice,
+                    licenseInfo = currentLicense,
+                    onDismissNotice = viewModel::clearPlaybackNotice,
+                    onShowLicense = {
+                        val t = uiState.currentTrack
+                        if (t != null && currentLicense != null) {
+                            licenseDialogData = Triple(t.title, t.artist, currentLicense)
+                        }
+                    },
                     onDismiss = { showNowPlaying = false },
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onNext = viewModel::nextTrack,
@@ -400,6 +430,16 @@ fun MusicBeeApp(
                     onSave = { title, artist, album, genre, year, lyrics ->
                         viewModel.saveTrackTags(track, title, artist, album, genre, year, lyrics)
                     }
+                )
+            }
+
+            // Track License & Attribution Dialog (required for Audius / Radio Browser compliance)
+            licenseDialogData?.let { (title, artist, license) ->
+                LicenseAttributionDialog(
+                    title = title,
+                    artist = artist,
+                    license = license,
+                    onDismiss = { licenseDialogData = null }
                 )
             }
         }
