@@ -68,6 +68,136 @@ import com.musicbee.mobile.ui.theme.StatusConnected
 import com.musicbee.mobile.ui.theme.StatusError
 
 @Composable
+fun OnlineOpenverseTab(
+    state: OnlineMusicUiState,
+    onSearchChanged: (String) -> Unit,
+    onSelectCategory: (String) -> Unit,
+    onPlayTrack: (UnifiedTrack, List<UnifiedTrack>) -> Unit,
+    onAddToQueue: (UnifiedTrack) -> Unit,
+    onToggleFavorite: (UnifiedTrack) -> Unit,
+    onDismissPrivacyNotice: () -> Unit,
+    onRetry: () -> Unit,
+    onInspectLicense: (UnifiedTrack) -> Unit
+) {
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+    BackHandler(enabled = showFavoritesOnly) { showFavoritesOnly = false }
+    BackHandler(enabled = !showFavoritesOnly && state.searchQuery.isNotBlank()) { onSearchChanged("") }
+    val favoriteKeys = remember(state.favoriteTracks) { state.favoriteTracks.map { it.stableKey }.toSet() }
+    val displayList = if (showFavoritesOnly) {
+        state.favoriteTracks.filter { it.source == TrackSource.OPENVERSE }
+    } else {
+        state.openverseTracks
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item {
+            AnimatedVisibility(visible = !state.privacyNoticeDismissed) {
+                PrivacyDisclosureBanner(onDismiss = onDismissPrivacyNotice)
+            }
+        }
+
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchChanged,
+                    placeholder = { Text("Search free CC & PD music (Openverse)...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchChanged("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onRetry) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Reload Openverse")
+                }
+            }
+        }
+
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = showFavoritesOnly,
+                        onClick = { showFavoritesOnly = !showFavoritesOnly },
+                        label = { Text("Saved (${state.favoriteTracks.count { it.source == TrackSource.OPENVERSE }})") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    )
+                }
+                items(OnlineMusicUiState.OPENVERSE_CATEGORIES) { cat ->
+                    FilterChip(
+                        selected = !showFavoritesOnly && state.selectedOpenverseCategory == cat,
+                        onClick = {
+                            showFavoritesOnly = false
+                            onSelectCategory(cat)
+                        },
+                        label = { Text(cat) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Keyless Openverse • Free Creative Commons & Public Domain Music (Jamendo + Wikimedia)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (state.openverseError != null) {
+            item {
+                ErrorBannerCard(
+                    message = state.openverseError,
+                    actionLabel = "Retry",
+                    onAction = onRetry
+                )
+            }
+        }
+
+        if (state.isLoadingOpenverse) {
+            item {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+
+        items(displayList, key = { it.stableKey }) { track ->
+            UnifiedTrackRow(
+                track = track,
+                isFavorite = track.stableKey in favoriteKeys,
+                onPlay = { onPlayTrack(track, displayList) },
+                onAddToQueue = { onAddToQueue(track) },
+                onToggleFavorite = { onToggleFavorite(track) },
+                onInspectLicense = { onInspectLicense(track) }
+            )
+        }
+    }
+}
+
+@Composable
 fun OnlineAudiusTab(
     state: OnlineMusicUiState,
     onSearchChanged: (String) -> Unit,

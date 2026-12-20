@@ -89,11 +89,15 @@ import com.musicbee.mobile.ui.components.formatDuration
 import com.musicbee.mobile.ui.theme.LovedHeart
 import com.musicbee.mobile.ui.theme.StatusError
 import com.musicbee.mobile.viewmodel.MusicBeeUiState
+import com.musicbee.mobile.viewmodel.PlaybackProgress
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
 fun NowPlayingScreen(
     state: MusicBeeUiState,
+    playbackProgress: PlaybackProgress,
     isBuffering: Boolean,
     playbackNotice: String?,
     licenseInfo: LicenseInfo?,
@@ -123,36 +127,44 @@ fun NowPlayingScreen(
         showLyrics = false
     }
 
-    // Dynamic artwork-tinted background color extracted via Palette
+    // Dynamic artwork-tinted background color extracted off the main thread via Palette
     val fallbackTint = Color(track?.artworkColorHex ?: 0xFF3A2908L)
     var artworkTint by remember(track?.id, track?.artworkUri) { mutableStateOf(fallbackTint) }
     LaunchedEffect(track?.artworkUri) {
         val uriStr = track?.artworkUri
         if (!uriStr.isNullOrBlank()) {
-            val path = Uri.parse(uriStr).path
-            if (path != null && File(path).exists()) {
-                try {
-                    val bmp = BitmapFactory.decodeFile(path)
-                    if (bmp != null) {
-                        val palette = Palette.from(bmp).generate()
-                        val swatch = palette.darkVibrantSwatch
-                            ?: palette.vibrantSwatch
-                            ?: palette.dominantSwatch
-                        if (swatch != null) {
-                            artworkTint = Color(swatch.rgb)
+            val extracted = withContext(Dispatchers.Default) {
+                val path = Uri.parse(uriStr).path
+                if (path != null && File(path).exists()) {
+                    try {
+                        val bmp = BitmapFactory.decodeFile(path)
+                        if (bmp != null) {
+                            val palette = Palette.from(bmp).generate()
+                            val swatch = palette.darkVibrantSwatch
+                                ?: palette.vibrantSwatch
+                                ?: palette.dominantSwatch
+                            bmp.recycle()
+                            swatch?.rgb?.let { Color(it) }
+                        } else {
+                            null
                         }
-                        bmp.recycle()
+                    } catch (_: Exception) {
+                        null
                     }
-                } catch (_: Exception) {
+                } else {
+                    null
                 }
+            }
+            if (extracted != null) {
+                artworkTint = extracted
             }
         }
     }
 
     val bgColor = MaterialTheme.colorScheme.background
     val lrcLines = remember(track?.lyrics) { AudioTagHelper.parseLrcLines(track?.lyrics.orEmpty()) }
-    val activeLrcIdx = remember(lrcLines, state.positionMs) {
-        lrcLines.indexOfLast { it.timeMs <= state.positionMs }
+    val activeLrcIdx = remember(lrcLines, playbackProgress.positionMs) {
+        lrcLines.indexOfLast { it.timeMs <= playbackProgress.positionMs }
     }
     val lrcListState = rememberLazyListState()
     LaunchedEffect(activeLrcIdx, showLyrics) {
@@ -355,9 +367,9 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(14.dp))
 
                 // Seek bar
-                val dur = state.durationMs.coerceAtLeast(1L)
+                val dur = playbackProgress.durationMs.coerceAtLeast(1L)
                 Slider(
-                    value = (state.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
+                    value = (playbackProgress.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
                     onValueChange = { frac -> onSeekTo((frac * dur).toLong()) },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -366,12 +378,12 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = formatDuration(state.positionMs),
+                        text = formatDuration(playbackProgress.positionMs),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatDuration(state.durationMs),
+                        text = formatDuration(playbackProgress.durationMs),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

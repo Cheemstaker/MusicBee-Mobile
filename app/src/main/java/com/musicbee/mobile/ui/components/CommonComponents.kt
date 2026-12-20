@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,16 +51,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musicbee.mobile.data.model.RadioStation
 import com.musicbee.mobile.data.model.Track
 import com.musicbee.mobile.ui.theme.HoneyGold
 import com.musicbee.mobile.ui.theme.LosslessBadge
+import com.musicbee.mobile.viewmodel.PlaybackProgress
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 fun Modifier.bounceClick(
@@ -120,8 +126,17 @@ fun AlbumArtworkBox(
             modifier = Modifier.size(size * 0.44f)
         )
         if (!artworkUri.isNullOrBlank()) {
+            val context = LocalContext.current
+            val sizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
+            val imageRequest = remember(artworkUri, sizePx) {
+                ImageRequest.Builder(context)
+                    .data(artworkUri)
+                    .size(sizePx)
+                    .crossfade(180)
+                    .build()
+            }
             AsyncImage(
-                model = artworkUri,
+                model = imageRequest,
                 contentDescription = "Album artwork",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()
@@ -185,8 +200,7 @@ fun MiniPlayerBar(
     track: Track?,
     radioStation: RadioStation?,
     isPlaying: Boolean,
-    positionMs: Long,
-    durationMs: Long,
+    playbackProgressFlow: StateFlow<PlaybackProgress>,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onClick: () -> Unit,
@@ -197,7 +211,6 @@ fun MiniPlayerBar(
     val title = radioStation?.name ?: track?.title.orEmpty()
     val subtitle = radioStation?.let { "Live Radio • ${it.genre}" }
         ?: "${track?.artist.orEmpty()} • ${track?.album.orEmpty()}"
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -275,17 +288,28 @@ fun MiniPlayerBar(
                 }
             }
             if (radioStation == null) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                )
+                MiniPlayerProgressLine(playbackProgressFlow = playbackProgressFlow)
             }
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressLine(playbackProgressFlow: StateFlow<PlaybackProgress>) {
+    val progressState by playbackProgressFlow.collectAsState()
+    val progress = if (progressState.durationMs > 0L) {
+        (progressState.positionMs.toFloat() / progressState.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+    )
 }
 
 fun formatDuration(ms: Long): String {

@@ -49,6 +49,7 @@ import com.musicbee.mobile.online.model.OnlineMusicUiState
 import com.musicbee.mobile.online.model.TrackSource
 import com.musicbee.mobile.online.model.UnifiedTrack
 import com.musicbee.mobile.online.provider.AudiusSourceProvider
+import com.musicbee.mobile.online.provider.OpenverseSourceProvider
 import com.musicbee.mobile.online.provider.RadioBrowserSourceProvider
 import com.musicbee.mobile.player.MusicBeePlaybackService
 import kotlinx.coroutines.Job
@@ -59,6 +60,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
 
 data class MusicBeeUiState(
     val skin: AppSkin = AppSkin.DARK_HONEY,
@@ -200,8 +206,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     private val openStreamingClient = OpenStreamingClient(application)
     val spotifyClient = SpotifyClient(application)
 
-    // Isolated Zero-Cost Online Music package (Audius + Radio Browser + online_music.db)
+    // Isolated Zero-Cost Online Music package (Openverse + Audius + Radio Browser + online_music.db)
     private val onlineDao = OnlineMusicDatabase.getInstance(application).onlineMusicDao()
+    private val openverseProvider = OpenverseSourceProvider()
     private val audiusProvider = AudiusSourceProvider(application)
     private val radioBrowserProvider = RadioBrowserSourceProvider()
     private val onlineTrackRegistry = mutableMapOf<Long, UnifiedTrack>()
@@ -216,6 +223,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(loadInitialUiState())
     val uiState: StateFlow<MusicBeeUiState> = _uiState.asStateFlow()
+
+    private val _playbackProgress = MutableStateFlow(PlaybackProgress())
+    val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
 
     private val _onlineState = MutableStateFlow(
         OnlineMusicUiState(
@@ -294,7 +304,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
             .putString("repeat", s.repeatMode.name)
             .putBoolean("auto_dj", s.autoDjEnabled)
             .putLong("last_track_id", s.currentTrack?.id ?: -1L)
-            .putLong("last_position_ms", s.positionMs)
+            .putLong("last_position_ms", _playbackProgress.value.positionMs)
             .putString("eq_state", gson.toJson(s.equalizer))
             .apply()
     }
@@ -324,6 +334,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
                             if (state.activeRadioStation == null && idx in state.queue.indices) {
                                 val nextTrack = state.queue[idx]
                                 if (nextTrack.id != state.currentTrack?.id) {
+                                    _playbackProgress.value = PlaybackProgress(0L, nextTrack.durationMs)
                                     _uiState.update {
                                         it.copy(
                                             currentTrack = nextTrack,
@@ -454,12 +465,14 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
                 val savedPos = prefs.getLong("last_position_ms", 0L)
                 val restoredIdx = tracks.indexOfFirst { it.id == savedId }.let { if (it >= 0) it else 0 }
                 val restoredTrack = tracks[restoredIdx]
+                val restoredPos = savedPos.coerceIn(0L, restoredTrack.durationMs.coerceAtLeast(1L))
+                _playbackProgress.value = PlaybackProgress(restoredPos, restoredTrack.durationMs)
                 _uiState.update {
                     it.copy(
                         currentTrack = restoredTrack,
                         queue = tracks,
                         currentQueueIndex = restoredIdx,
-                        positionMs = savedPos.coerceIn(0L, restoredTrack.durationMs.coerceAtLeast(1L)),
+                        positionMs = restoredPos,
                         durationMs = restoredTrack.durationMs
                     )
                 }
@@ -501,9 +514,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
                     val track = state.currentTrack
                     if (track != null && track.contentUri.isNotBlank()) {
                         val controller = mediaController
-                        val pos = controller?.currentPosition?.coerceAtLeast(0L) ?: state.positionMs
+                        val pos = controller?.currentPosition?.coerceAtLeast(0L) ?: _playbackProgress.value.positionMs
                         val dur = controller?.duration?.takeIf { it > 0 } ?: track.durationMs
-                        _uiState.update { it.copy(positionMs = pos, durationMs = dur) }
+                        _playbackProgress.value = PlaybackProgress(pos, dur)
                         tickCounter++
                         if (tickCounter % 10 == 0) {
                             persistSessionState()
@@ -523,6 +536,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     ) {
         val queue = contextQueue.ifEmpty { listOf(track) }
         val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        _playbackProgress.value = PlaybackProgress(startPositionMs, track.durationMs)
         _uiState.update {
             it.copy(
                 activeRadioStation = null,
@@ -562,6 +576,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun playRadioStation(station: RadioStation) {
+        _playbackProgress.value = PlaybackProgress(0L, 0L)
         _uiState.update {
             it.copy(
                 activeRadioStation = station,
@@ -595,7 +610,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
         val controller = mediaController
         if (state.activeRadioStation != null || (track != null && track.contentUri.isNotBlank())) {
             if ((controller == null || controller.mediaItemCount == 0) && track != null) {
-                playTrack(track, state.queue, startPositionMs = state.positionMs)
+                playTrack(track, state.queue, startPositionMs = _playbackProgress.value.positionMs)
             } else if (controller?.isPlaying == true) {
                 controller.pause()
                 _uiState.update { it.copy(isPlaying = false) }
@@ -637,8 +652,9 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
 
     fun seekTo(positionMs: Long) {
         val state = _uiState.value
-        val clamped = positionMs.coerceIn(0L, state.durationMs.coerceAtLeast(1L))
-        _uiState.update { it.copy(positionMs = clamped) }
+        val dur = _playbackProgress.value.durationMs.takeIf { it > 0L } ?: state.durationMs
+        val clamped = positionMs.coerceIn(0L, dur.coerceAtLeast(1L))
+        _playbackProgress.value = PlaybackProgress(clamped, dur)
         if (state.currentTrack?.contentUri?.isNotBlank() == true) {
             mediaController?.seekTo(clamped)
         }
@@ -951,19 +967,22 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
 
     fun disconnectSpotify() = spotifyClient.disconnect()
 
-    // ---- Zero-Cost Online Music (Audius + Radio Browser) ----
+    // ---- Zero-Cost Online Music (Openverse + Audius + Radio Browser) ----
 
     fun ensureOnlineCatalogLoaded() {
         val current = _onlineState.value
         if (current.radioStations.isEmpty() && !current.isLoadingRadio) {
             loadRadioBrowserFilter(current.selectedRadioFilter)
         }
+        if (current.openverseTracks.isEmpty() && !current.isLoadingOpenverse) {
+            loadOpenverseCategory(current.selectedOpenverseCategory)
+        }
         if (current.audiusTracks.isEmpty() && !current.isLoadingAudius) {
             loadAudiusGenre(current.selectedAudiusGenre)
         }
     }
 
-    fun onOnlineSearchQueryChanged(query: String, isRadioTab: Boolean) {
+    fun onOnlineSearchQueryChanged(query: String, tabIndex: Int) {
         _onlineState.update { it.copy(searchQuery = query) }
         onlineSearchDebounceJob?.cancel()
         onlineSearchDebounceJob = viewModelScope.launch {
@@ -972,12 +991,40 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
             if (trimmed.length >= 2) {
                 onlineDao.upsertSearch(RecentOnlineSearchEntity(trimmed))
             }
-            if (isRadioTab) {
-                if (trimmed.isBlank()) loadRadioBrowserFilter(_onlineState.value.selectedRadioFilter)
-                else searchRadioBrowser(trimmed)
-            } else {
-                if (trimmed.isBlank()) loadAudiusGenre(_onlineState.value.selectedAudiusGenre)
-                else searchAudius(trimmed)
+            when (tabIndex) {
+                0 -> if (trimmed.isBlank()) loadRadioBrowserFilter(_onlineState.value.selectedRadioFilter) else searchRadioBrowser(trimmed)
+                1 -> if (trimmed.isBlank()) loadOpenverseCategory(_onlineState.value.selectedOpenverseCategory) else searchOpenverse(trimmed)
+                2 -> if (trimmed.isBlank()) loadAudiusGenre(_onlineState.value.selectedAudiusGenre) else searchAudius(trimmed)
+            }
+        }
+    }
+
+    fun loadOpenverseCategory(category: String) {
+        _onlineState.update { it.copy(selectedOpenverseCategory = category, isLoadingOpenverse = true, openverseError = null) }
+        viewModelScope.launch {
+            val res = openverseProvider.fetchFeatured(category)
+            res.onSuccess { list ->
+                list.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update {
+                    it.copy(openverseTracks = list, isLoadingOpenverse = false, openverseError = null)
+                }
+            }.onFailure { err ->
+                _onlineState.update {
+                    it.copy(isLoadingOpenverse = false, openverseError = err.message ?: "Openverse unavailable")
+                }
+            }
+        }
+    }
+
+    private fun searchOpenverse(query: String) {
+        _onlineState.update { it.copy(isLoadingOpenverse = true, openverseError = null) }
+        viewModelScope.launch {
+            val res = openverseProvider.search(query)
+            res.onSuccess { list ->
+                list.forEach { onlineTrackRegistry[it.numericId] = it }
+                _onlineState.update { it.copy(openverseTracks = list, isLoadingOpenverse = false, openverseError = null) }
+            }.onFailure { err ->
+                _onlineState.update { it.copy(isLoadingOpenverse = false, openverseError = err.message) }
             }
         }
     }
@@ -1058,6 +1105,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             // Re-resolve stream URL freshly from stable source + sourceTrackId (prevents expired URL errors)
             val resolvedUrl = when (unified.source) {
+                TrackSource.OPENVERSE -> openverseProvider.resolveStreamUrl(unified)
                 TrackSource.AUDIUS -> audiusProvider.resolveStreamUrl(unified)
                 TrackSource.RADIO_BROWSER -> radioBrowserProvider.resolveStreamUrl(unified)
                 else -> unified.streamUrl
@@ -1078,6 +1126,7 @@ class MusicBeeViewModel(application: Application) : AndroidViewModel(application
     fun addUnifiedTrackToQueue(unified: UnifiedTrack) {
         viewModelScope.launch {
             val resolvedUrl = when (unified.source) {
+                TrackSource.OPENVERSE -> openverseProvider.resolveStreamUrl(unified)
                 TrackSource.AUDIUS -> audiusProvider.resolveStreamUrl(unified)
                 TrackSource.RADIO_BROWSER -> radioBrowserProvider.resolveStreamUrl(unified)
                 else -> unified.streamUrl

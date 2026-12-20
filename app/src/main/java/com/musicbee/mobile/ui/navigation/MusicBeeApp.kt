@@ -139,8 +139,7 @@ fun MusicBeeApp(
                             track = uiState.currentTrack,
                             radioStation = uiState.activeRadioStation,
                             isPlaying = uiState.isPlaying,
-                            positionMs = uiState.positionMs,
-                            durationMs = uiState.durationMs,
+                            playbackProgressFlow = viewModel.playbackProgress,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onNext = viewModel::nextTrack,
                             onClick = { showNowPlaying = true }
@@ -205,6 +204,7 @@ fun MusicBeeApp(
                             spotifyState = spotifyState,
                             onEnsureOnlineLoaded = viewModel::ensureOnlineCatalogLoaded,
                             onOnlineSearchChanged = viewModel::onOnlineSearchQueryChanged,
+                            onSelectOpenverseCategory = viewModel::loadOpenverseCategory,
                             onSelectAudiusGenre = viewModel::loadAudiusGenre,
                             onSelectRadioFilter = viewModel::loadRadioBrowserFilter,
                             onPlayUnifiedTrack = viewModel::playUnifiedTrack,
@@ -258,8 +258,10 @@ fun MusicBeeApp(
                     showNowPlaying = false
                 }
                 val currentLicense = viewModel.getLicenseForTrack(uiState.currentTrack)
+                val playbackProgress by viewModel.playbackProgress.collectAsState()
                 NowPlayingScreen(
                     state = uiState,
+                    playbackProgress = playbackProgress,
                     isBuffering = isBuffering,
                     playbackNotice = playbackNotice,
                     licenseInfo = currentLicense,

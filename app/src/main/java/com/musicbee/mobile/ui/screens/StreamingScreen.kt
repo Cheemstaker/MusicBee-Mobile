@@ -60,6 +60,7 @@ import com.musicbee.mobile.data.model.Track
 import com.musicbee.mobile.online.model.OnlineMusicUiState
 import com.musicbee.mobile.online.model.UnifiedTrack
 import com.musicbee.mobile.online.ui.OnlineAudiusTab
+import com.musicbee.mobile.online.ui.OnlineOpenverseTab
 import com.musicbee.mobile.online.ui.OnlineRadioBrowserTab
 import com.musicbee.mobile.ui.components.AlbumArtworkBox
 import com.musicbee.mobile.ui.components.AudioQualityBadge
@@ -77,7 +78,8 @@ fun StreamingScreen(
     isLoadingPodcasts: Boolean,
     spotifyState: SpotifyState,
     onEnsureOnlineLoaded: () -> Unit,
-    onOnlineSearchChanged: (String, Boolean) -> Unit,
+    onOnlineSearchChanged: (String, Int) -> Unit,
+    onSelectOpenverseCategory: (String) -> Unit,
     onSelectAudiusGenre: (String) -> Unit,
     onSelectRadioFilter: (String) -> Unit,
     onPlayUnifiedTrack: (UnifiedTrack, List<UnifiedTrack>) -> Unit,
@@ -96,7 +98,7 @@ fun StreamingScreen(
     onPlaySpotifyTrack: (SpotifyTrackItem) -> Unit,
     onDisconnectSpotify: () -> Unit
 ) {
-    val tabs = listOf("Live Radio", "Online Music", "Podcasts", "Subsonic / Jellyfin", "Spotify")
+    val tabs = listOf("Live Radio", "Free CC Music", "Audius", "Podcasts", "Subsonic / Jellyfin", "Spotify")
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val coroutineScope = rememberCoroutineScope()
 
@@ -134,13 +136,13 @@ fun StreamingScreen(
 
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
                 0 -> OnlineRadioBrowserTab(
                     state = onlineState,
-                    onSearchChanged = { onOnlineSearchChanged(it, true) },
+                    onSearchChanged = { onOnlineSearchChanged(it, 0) },
                     onSelectFilter = onSelectRadioFilter,
                     onPlayStation = onPlayUnifiedTrack,
                     onToggleFavorite = onToggleOnlineFavorite,
@@ -148,9 +150,20 @@ fun StreamingScreen(
                     onRetry = { onSelectRadioFilter(onlineState.selectedRadioFilter) },
                     onInspectLicense = onInspectLicense
                 )
-                1 -> OnlineAudiusTab(
+                1 -> OnlineOpenverseTab(
                     state = onlineState,
-                    onSearchChanged = { onOnlineSearchChanged(it, false) },
+                    onSearchChanged = { onOnlineSearchChanged(it, 1) },
+                    onSelectCategory = onSelectOpenverseCategory,
+                    onPlayTrack = onPlayUnifiedTrack,
+                    onAddToQueue = onAddUnifiedToQueue,
+                    onToggleFavorite = onToggleOnlineFavorite,
+                    onDismissPrivacyNotice = onDismissOnlinePrivacy,
+                    onRetry = { onSelectOpenverseCategory(onlineState.selectedOpenverseCategory) },
+                    onInspectLicense = onInspectLicense
+                )
+                2 -> OnlineAudiusTab(
+                    state = onlineState,
+                    onSearchChanged = { onOnlineSearchChanged(it, 2) },
                     onSelectGenre = onSelectAudiusGenre,
                     onPlayTrack = onPlayUnifiedTrack,
                     onAddToQueue = onAddUnifiedToQueue,
@@ -160,20 +173,20 @@ fun StreamingScreen(
                     onRetry = { onSelectAudiusGenre(onlineState.selectedAudiusGenre) },
                     onInspectLicense = onInspectLicense
                 )
-                2 -> PodcastsTab(
+                3 -> PodcastsTab(
                     feeds = podcastFeeds,
                     episodes = podcastEpisodes,
                     isLoading = isLoadingPodcasts,
                     onLoadFeed = onLoadPodcastFeed,
                     onPlayEpisode = onPlayPodcastEpisode
                 )
-                3 -> OpenServerTab(
+                4 -> OpenServerTab(
                     state = openServerState,
                     onConnect = onConnectOpenServer,
                     onDisconnect = onDisconnectOpenServer,
                     onPlayTrack = onPlayServerTrack
                 )
-                4 -> SpotifyTab(
+                5 -> SpotifyTab(
                     state = spotifyState,
                     onStartAuth = onStartSpotifyAuth,
                     onRefresh = onRefreshSpotify,

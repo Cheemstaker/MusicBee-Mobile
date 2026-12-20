@@ -255,18 +255,26 @@ fun LibraryScreen(
             }
         }
 
+        val filteredTracks = remember(state.tracks, state.searchQuery, state.sortOption) {
+            state.filteredTracks
+        }
+        val albums = remember(filteredTracks) { state.albums }
+        val artists = remember(filteredTracks) { state.artists }
+        val genres = remember(filteredTracks) { state.genres }
+        val folders = remember(filteredTracks) { state.folders }
+
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             modifier = Modifier.fillMaxSize()
         ) { tab ->
             when (tab) {
                 0 -> TracksTab(
-                    tracks = state.filteredTracks,
+                    tracks = filteredTracks,
                     currentTrackId = state.currentTrack?.id,
-                    onPlayTrack = { track -> onPlayTrack(track, state.filteredTracks) },
+                    onPlayTrack = { track -> onPlayTrack(track, filteredTracks) },
                     onShuffleAll = {
-                        val shuffled = state.filteredTracks.shuffled()
+                        val shuffled = filteredTracks.shuffled()
                         if (shuffled.isNotEmpty()) onPlayTrack(shuffled.first(), shuffled)
                     },
                     onAddToQueue = onAddToQueue,
@@ -274,25 +282,25 @@ fun LibraryScreen(
                     onEditTags = onEditTags
                 )
                 1 -> AlbumsTab(
-                    state = state,
+                    albums = albums,
                     onPlayAlbum = { tracks ->
                         if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
                     }
                 )
                 2 -> ArtistsTab(
-                    state = state,
+                    artists = artists,
                     onPlayArtist = { tracks ->
                         if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
                     }
                 )
                 3 -> GenresTab(
-                    state = state,
+                    genres = genres,
                     onPlayGenre = { tracks ->
                         if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
                     }
                 )
                 4 -> FoldersTab(
-                    state = state,
+                    folders = folders,
                     onPlayFolder = { tracks ->
                         if (tracks.isNotEmpty()) onPlayTrack(tracks.first(), tracks)
                     }
@@ -464,7 +472,7 @@ fun TrackListRow(
 
 @Composable
 private fun AlbumsTab(
-    state: MusicBeeUiState,
+    albums: List<com.musicbee.mobile.data.model.AlbumSummary>,
     onPlayAlbum: (List<Track>) -> Unit
 ) {
     LazyVerticalGrid(
@@ -474,7 +482,7 @@ private fun AlbumsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(state.albums) { album ->
+        items(albums, key = { "${it.name}_${it.artist}" }) { album ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(14.dp),
@@ -521,7 +529,7 @@ private fun AlbumsTab(
 
 @Composable
 private fun ArtistsTab(
-    state: MusicBeeUiState,
+    artists: List<com.musicbee.mobile.data.model.ArtistSummary>,
     onPlayArtist: (List<Track>) -> Unit
 ) {
     LazyColumn(
@@ -529,7 +537,7 @@ private fun ArtistsTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(state.artists) { artist ->
+        items(artists, key = { it.name }) { artist ->
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
@@ -565,7 +573,7 @@ private fun ArtistsTab(
 
 @Composable
 private fun GenresTab(
-    state: MusicBeeUiState,
+    genres: List<com.musicbee.mobile.data.model.GenreSummary>,
     onPlayGenre: (List<Track>) -> Unit
 ) {
     LazyColumn(
@@ -573,7 +581,7 @@ private fun GenresTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(state.genres) { genre ->
+        items(genres, key = { it.name }) { genre ->
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
@@ -606,7 +614,7 @@ private fun GenresTab(
 
 @Composable
 private fun FoldersTab(
-    state: MusicBeeUiState,
+    folders: List<com.musicbee.mobile.data.model.FolderSummary>,
     onPlayFolder: (List<Track>) -> Unit
 ) {
     LazyColumn(
@@ -614,7 +622,7 @@ private fun FoldersTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(state.folders) { folder ->
+        items(folders, key = { it.path }) { folder ->
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(12.dp),
